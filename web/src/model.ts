@@ -1,0 +1,187 @@
+export const pages = [
+  "概览",
+  "市场调研",
+  "商品方案",
+  "供应链与成本",
+  "设计空间",
+  "打样验证",
+];
+export interface Summary {
+  ID: string;
+  Name: string;
+  Market: string;
+  Sample: string;
+  Updated: number;
+  Archived: boolean;
+  Evidence: number;
+  Plans: number;
+  Designs: number;
+}
+export interface Plan {
+  Name: string;
+  Height: number;
+  Material: string;
+  Process: string;
+  Customization: string;
+  Spec: string;
+}
+export interface Evidence {
+  Name: string;
+  Source: string;
+  Price: number;
+  SKU: string;
+  Finding: string;
+}
+export interface Quote {
+  Supplier: string;
+  Process: string;
+  Source: string;
+  Price: number;
+  MOQ: number;
+  Days: number;
+  Plan: string;
+  Design: string;
+}
+export interface Design {
+  Name: string;
+  Height: number;
+  Base: number;
+  Model: string;
+  Image: string;
+  Label: string;
+  Plan: string;
+  Note: string;
+}
+export interface Costs {
+  Sale: number;
+  Production: number;
+  Labor: number;
+  Shipping: number;
+  Packaging: number;
+  Risk: number;
+  Other: number;
+  Rate: number;
+  Target: number;
+}
+export interface Product {
+  Name: string;
+  Market: string;
+  Channel: string;
+  Idea: string;
+  Sample: string;
+  Evidence: Evidence[];
+  Plans: Plan[];
+  Choice: number;
+  Quotes: Quote[];
+  Selected: number;
+  Costs: Costs;
+  Designs: Design[];
+  Reviews: { Design: string; Status: string; Comment: string }[];
+  Messages: { Question: string; Answer: string }[];
+  Archived: boolean;
+}
+export interface Project {
+  ID: string;
+  Product: Product;
+  Revision: number;
+  Updated: number;
+}
+export interface View {
+  project: Project;
+  p: Product;
+  save: (patch: Partial<Product>) => Promise<boolean>;
+  go: (page: number) => void;
+  ask: (prompt: string) => void;
+  ai: boolean;
+}
+export function blank(): Product {
+  return {
+    Name: "",
+    Market: "",
+    Channel: "",
+    Idea: "",
+    Sample: "",
+    Evidence: [],
+    Plans: [],
+    Choice: -1,
+    Quotes: [],
+    Selected: -1,
+    Designs: [],
+    Reviews: [],
+    Messages: [],
+    Archived: false,
+    Costs: {
+      Sale: 0,
+      Production: 0,
+      Labor: 0,
+      Shipping: 0,
+      Packaging: 0,
+      Risk: 0,
+      Other: 0,
+      Rate: 0,
+      Target: 3000,
+    },
+  };
+}
+export const usd = (c: number) =>
+  new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(
+    c / 100,
+  );
+export const day = (d: number) =>
+  new Date(d).toLocaleDateString("zh-CN", { month: "short", day: "numeric" });
+let sessionKey = "";
+export function configureKey(value: string) {
+  sessionKey = value;
+}
+export async function api<T>(
+  path: string,
+  data?: unknown,
+  method = data === undefined ? "GET" : "POST",
+): Promise<T> {
+  const file = data instanceof File;
+  const r = await fetch("/api/" + path, {
+    method,
+    headers: {
+      "X-Studio": "1",
+      "Content-Type":
+        file && data.name.toLowerCase().endsWith(".stl")
+          ? "model/stl"
+          : file
+            ? data.type
+            : "application/json",
+    },
+    body: file
+      ? data
+      : JSON.stringify(
+          path.endsWith("/assistant") && sessionKey
+            ? { ...(data as object), Credential: sessionKey }
+            : data,
+        ),
+  });
+  if (!r.ok) throw Error((await r.text()).slice(0, 160));
+  return r.json();
+}
+export const asset = (id: string, file: string) =>
+  "/api/projects/" + id + "/assets/" + file;
+export const amount = (v: string) => Math.round(Number(v) * 100);
+export function normalize(row: Project) {
+  const p = row.Product;
+  for (const k of [
+    "Evidence",
+    "Plans",
+    "Quotes",
+    "Designs",
+    "Reviews",
+    "Messages",
+  ] as const)
+    p[k] ??= [];
+  return row;
+}
+export function step(p: Product) {
+  if (p.Designs.length && p.Choice < 0) return 5;
+  if (!p.Evidence.length) return 1;
+  if (p.Choice < 0) return 2;
+  if (p.Selected < 0 || !p.Costs.Sale) return 3;
+  if (!p.Designs.length) return 4;
+  return 5;
+}

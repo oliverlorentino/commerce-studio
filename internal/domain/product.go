@@ -1,0 +1,108 @@
+package domain
+
+import (
+	"errors"
+	"math"
+	"regexp"
+	"strings"
+)
+
+var ErrInvalid = errors.New("invalid product")
+var ErrConflict = errors.New("revision conflict")
+var ID = regexp.MustCompile("^[0-9a-f]{32}$")
+
+type Evidence struct {
+	Name, SKU, Source, Finding string
+	Price                      int64
+}
+
+type Plan struct {
+	Name, Material, Process, Customization, Spec string
+	Height                                       float64
+}
+
+type Quote struct {
+	Supplier, Process, Source, Plan, Design string
+	MOQ, Days, Price                        int64
+}
+
+type Design struct {
+	Name, Model, Image, Label, Plan, Note string
+	Height, Base                          float64
+}
+
+type Review struct{ Design, Status, Comment string }
+
+type Message struct{ Question, Answer string }
+
+type Product struct {
+	Name, Market, Idea, Channel, Sample string
+	Evidence                            []Evidence
+	Plans                               []Plan
+	Choice                              int
+	Quotes                              []Quote
+	Selected                            int
+	Costs                               Costs
+	Designs                             []Design
+	Reviews                             []Review
+	Messages                            []Message
+	Archived                            bool
+}
+
+type Project struct {
+	ID                string
+	Revision, Updated int64
+	Product           Product
+}
+
+type Summary struct {
+	ID, Name, Market, Sample string
+	Updated                  int64
+	Archived                 bool
+	Evidence, Plans, Designs int
+}
+
+func (p Product) Validate() error {
+	if strings.TrimSpace(p.Name) == "" || len(p.Name) > 900 || !p.Costs.Valid() {
+		return ErrInvalid
+	}
+	if p.Choice < -1 || p.Choice >= len(p.Plans) || p.Selected < -1 || p.Selected >= len(p.Quotes) {
+		return ErrInvalid
+	}
+	if !p.validReferences() {
+		return ErrInvalid
+	}
+	switch p.Sample {
+	case "", "puppy", "lamp", "vessel":
+	default:
+		return ErrInvalid
+	}
+	for _, e := range p.Evidence {
+		if e.Name == "" || e.Source == "" || !money(e.Price) {
+			return ErrInvalid
+		}
+	}
+	for _, v := range p.Plans {
+		if v.Name == "" || !height(v.Height) {
+			return ErrInvalid
+		}
+	}
+	for _, q := range p.Quotes {
+		if q.Supplier == "" || !money(q.Price) || q.MOQ < 0 || q.Days < 0 {
+			return ErrInvalid
+		}
+	}
+	for _, d := range p.Designs {
+		if d.Name == "" || !height(d.Height) || d.Base < 0 || d.Base > 500 || math.IsNaN(d.Base) {
+			return ErrInvalid
+		}
+		for _, asset := range []string{d.Model, d.Image} {
+			if asset != "" && !ID.MatchString(asset) {
+				return ErrInvalid
+			}
+		}
+	}
+	return nil
+}
+
+func height(v float64) bool { return v > 0 && v <= 10000 }
