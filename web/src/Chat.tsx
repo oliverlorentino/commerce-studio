@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from "react";
+import { taskPage } from "./workflow";
 import { useChatScroll } from "./useChatScroll";
 import {
   ArrowDown,
@@ -21,6 +22,8 @@ import {
 } from "./model";
 export function Chat({
   provider,
+  reportCount,
+  onReport,
   web,
   toggle,
   showPreview,
@@ -37,6 +40,7 @@ export function Chat({
   write,
   close,
 }: View & {
+  onReport: (id: string | undefined, move: boolean) => void;
   accept: (v: Project) => void;
   provider: Provider;
   web: boolean;
@@ -56,6 +60,7 @@ export function Chat({
 
   const {
     rows,
+    submitted,
     more,
     older,
     busy,
@@ -72,6 +77,21 @@ export function Chat({
       input.current?.focus({ preventScroll: true });
   }, [on, ai, page, busy]);
   const latest = rows.at(-1);
+  const announced = useRef("");
+  const running = useRef("");
+  useEffect(() => {
+    if (!latest) return;
+    if (latest.State === "running") running.current = latest.ID;
+    if (
+      !latest.Result.Sources?.length ||
+      latest.State === "running" ||
+      latest.ID === announced.current
+    )
+      return;
+    announced.current = latest.ID;
+    if (running.current === latest.ID || submitted.current === latest.ID)
+      onReport(latest.ID, true);
+  }, [latest, onReport, submitted]);
   const conversation = [...rows]
     .reverse()
     .find(
@@ -107,7 +127,7 @@ export function Chat({
     provider,
     showPreview,
   ]);
-  const guiding = starting || !!workingBrief;
+  const guiding = starting || (!!workingBrief && page <= 1);
 
   const { viewport, content, away, follow, onScroll } = useChatScroll(
     on,
@@ -124,9 +144,13 @@ export function Chat({
     } else send(mode, text);
   }
   async function send(
-    mode = web ? (starting ? "explore" : "search") : "chat",
+    mode = web
+      ? isStarting(project.Product) && page <= 1
+        ? "explore"
+        : "search"
+      : "chat",
     question = draft,
-    stage = pages[page],
+    stage = mode === "explore" ? pages[1] : pages[page],
   ) {
     const local = ["budget", "profit", "quotes"].includes(mode);
     if (busy || (!local && !ai) || !question.trim()) return;
@@ -141,17 +165,22 @@ export function Chat({
   }
   async function review(t: TaskRecord, apply: boolean) {
     const draft = t.Result.Draft;
-    if ((await decide(t, apply)) && apply && draft) {
-      if (draft.Brief) {
-        toggle(false);
-        go(0);
-        close();
-        return;
-      }
-      go(draft.Design ? 4 : draft.Plans?.length ? 2 : 1);
+    if (!(await decide(t, apply)) || !draft) return;
+    if (!apply) {
+      if (t.Result.Sources?.length && page === 1) onReport(t.ID, false);
+      return;
     }
+    if (draft.Evidence?.length) onReport(undefined, false);
+
+    if (draft.Brief) {
+      toggle(false);
+      go(reportCount ? 2 : 1);
+      close();
+      return;
+    }
+    go(draft.Design ? 4 : draft.Plans?.length ? 2 : 1);
   }
-  const actions = { starting, ai, busy, run };
+  const actions = { starting, page, ai, busy, run };
   return (
     <aside
       className="chat-panel"
@@ -161,7 +190,12 @@ export function Chat({
         if (e.key === "Escape" && !e.nativeEvent.isComposing) close();
       }}
     >
-      {on && <ChatHeader {...{ provider, ai, allowKey, setKey, close }} />}
+      {on && (
+        <ChatHeader
+          stage={pages[page]}
+          {...{ provider, ai, allowKey, setKey, close }}
+        />
+      )}
       <div className="chat-viewport">
         <div
           ref={viewport}
@@ -179,94 +213,125 @@ export function Chat({
                 加载更早的对话
               </button>
             )}
-            {rows.map((t) => {
-              const stale = t.Revision !== project.Revision;
-              const local = ["budget", "profit", "quotes"].includes(t.Mode);
-              return (
-                <React.Fragment key={t.ID}>
-                  <Task
-                    author={t.Provider ? providerNames[t.Provider] : "本地工具"}
-                    msg={t.Result}
-                    busy={busy}
-                    stale={stale}
-                    decide={(apply) => review(t, apply)}
-                  />
-                  {t.ID === conversation?.ID &&
-                    t.Result.Intake &&
-                    !stale &&
-                    (t.Result.Options?.length ? (
-                      <div className="direction-choices">
-                        <small>选择方向填入对话框，发送后继续完善需求</small>
-                        {t.Result.Options.map((name, index) => (
-                          <button
-                            key={name}
-                            className="outline"
-                            disabled={busy}
-                            onClick={() =>
-                              run("chat", selectDirection(name, index))
-                            }
-                          >
-                            <span>
-                              {index + 1}. {name}
-                            </span>
-                            <ArrowUpRight />
-                          </button>
-                        ))}
-                      </div>
-                    ) : (
-                      (t.Result.Intake.Item ||
-                        t.Result.Intake.Audience ||
-                        t.Result.Intake.Goal) && (
-                        <div className="explore-cta">
-                          <button
-                            className="outline"
-                            disabled={busy || !ai}
-                            onClick={() =>
-                              send(
-                                "explore",
-                                "请按现有信息联网调研，比较可行的商品方向并给出建议。",
-                              )
-                            }
-                          >
-                            <ScanSearch />
-                            先调研商品方向
-                          </button>
-                          <small>联网计费</small>
-                        </div>
-                      )
-                    ))}
-                  {t.State === "running" && (
-                    <p role="status" className="chat-progress">
-                      <LoaderCircle />
-                      {t.Detail || "正在处理项目资料…"}
-                    </p>
-                  )}
-                  {["failed", "cancelled", "interrupted"].includes(t.State) && (
-                    <p>
-                      {t.Detail}
+            {on &&
+              rows.map((t, i) => {
+                const stale = t.Revision !== project.Revision;
+                const local = ["budget", "profit", "quotes"].includes(t.Mode);
+                return (
+                  <React.Fragment key={t.ID}>
+                    {(i === 0 || taskPage(rows[i - 1]) !== taskPage(t)) && (
+                      <div className="chat-phase">{pages[taskPage(t)]}</div>
+                    )}
+                    <Task
+                      author={
+                        t.Provider ? providerNames[t.Provider] : "本地工具"
+                      }
+                      msg={t.Result}
+                      busy={busy}
+                      stale={stale}
+                      decide={(apply) => review(t, apply)}
+                    />
+                    {!!t.Result.Sources?.length && (
+                      <button
+                        className="report-link"
+                        onClick={() => {
+                          go(1);
+                          onReport(t.ID, false);
+                          close();
+                        }}
+                      >
+                        <ScanSearch />
+                        查看调研报告
+                        <ArrowUpRight />
+                      </button>
+                    )}
+                    {page <= 1 &&
+                      t.ID === conversation?.ID &&
+                      t.Result.Intake &&
+                      !stale &&
+                      (t.Result.Options?.length ? (
+                        <details className="refine-direction">
+                          <summary>和助手继续细化方向</summary>
+                          <div className="direction-choices">
+                            <small>
+                              选择方向填入对话框，发送后继续完善需求
+                            </small>
+                            {t.Result.Options.map((name, index) => (
+                              <button
+                                key={name}
+                                className="outline"
+                                disabled={busy}
+                                onClick={() =>
+                                  run("chat", selectDirection(name, index))
+                                }
+                              >
+                                <span>
+                                  {index + 1}. {name}
+                                </span>
+                                <ArrowUpRight />
+                              </button>
+                            ))}
+                          </div>
+                        </details>
+                      ) : (
+                        (t.Result.Intake.Item ||
+                          t.Result.Intake.Audience ||
+                          t.Result.Intake.Goal) && (
+                          <div className="explore-cta">
+                            <button
+                              className="outline"
+                              disabled={busy || !ai}
+                              onClick={() =>
+                                send(
+                                  "explore",
+                                  "请按现有信息联网调研，比较可行的商品方向并给出建议。",
+                                )
+                              }
+                            >
+                              <ScanSearch />
+                              先调研商品方向
+                            </button>
+                            <small>联网计费</small>
+                          </div>
+                        )
+                      ))}
+                    {t.State === "running" && (
+                      <p role="status" className="chat-progress">
+                        <LoaderCircle />
+                        {t.Detail || "正在处理项目资料…"}
+                      </p>
+                    )}
+                    {["failed", "cancelled", "interrupted"].includes(
+                      t.State,
+                    ) && (
+                      <p>
+                        {t.Detail}
+                        <button
+                          disabled={busy || (!local && !ai)}
+                          onClick={() => send(t.Mode, t.Question, t.Stage)}
+                        >
+                          {local
+                            ? "重新执行"
+                            : `使用 ${providerNames[provider]} 重新执行`}
+                        </button>
+                      </p>
+                    )}
+                    {t.State === "pending" && stale && t.Mode !== "legacy" && (
                       <button
                         disabled={busy || (!local && !ai)}
                         onClick={() => send(t.Mode, t.Question, t.Stage)}
                       >
                         {local
-                          ? "重新执行"
-                          : `使用 ${providerNames[provider]} 重新执行`}
+                          ? "按当前项目重新生成"
+                          : `使用 ${providerNames[provider]} 重新生成`}
                       </button>
-                    </p>
-                  )}
-                  {t.State === "pending" && stale && t.Mode !== "legacy" && (
-                    <button
-                      disabled={busy || (!local && !ai)}
-                      onClick={() => send(t.Mode, t.Question, t.Stage)}
-                    >
-                      {local
-                        ? "按当前项目重新生成"
-                        : `使用 ${providerNames[provider]} 重新生成`}
-                    </button>
-                  )}
-                </React.Fragment>
-              );
-            })}
+                    )}
+                  </React.Fragment>
+                );
+              })}
+            {on && latest && taskPage(latest) !== page && !busy && (
+              <div className="chat-phase">当前 · {pages[page]}</div>
+            )}
             {offline && (
               <p role="status">
                 暂时无法同步，正在重连。
@@ -310,13 +375,13 @@ export function Chat({
               ? "启用密钥后可使用自然语言"
               : web
                 ? "输入要搜索的问题…"
-                : conversation?.Result.Options?.length
+                : page <= 1 && conversation?.Result.Options?.length
                   ? "选一个方向，或继续提问…"
                   : guiding
                     ? workingBrief
                       ? "补充细节，或纠正我的理解…"
                       : "说说你的产品想法…"
-                    : "询问项目助手…"
+                    : `询问${pages[page]}相关问题…`
           }
         />
       )}

@@ -372,26 +372,6 @@ label.search {
   margin-left: auto;
   border: 0;
 }
-.tabs {
-  display: flex;
-  overflow: auto;
-  border-bottom: 1px solid var(--border);
-  gap: 23px;
-  margin: 0 0 28px;
-}
-.tabs button {
-  color: var(--muted);
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  white-space: nowrap;
-  background: none;
-  padding: 6px 1px 13px;
-}
-.tabs button:hover,
-.tabs .active {
-  color: #181a19;
-  border-bottom-color: #181a19;
-}
 article {
   padding: 20px;
   border-radius: 13px;
@@ -539,9 +519,6 @@ dialog > button {
   }
   h1 {
     font-size: 23px;
-  }
-  .tabs {
-    gap: 15px;
   }
   .title button {
     padding: 8px 10px;

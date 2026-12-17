@@ -4,12 +4,14 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"slices"
 	"time"
 
 	"github.com/oliverlorentino/commerce-studio/internal/domain"
 )
 
 type Store interface {
+	Task(context.Context, string, string) (domain.Task, error)
 	List(context.Context) ([]domain.Summary, error)
 	Load(context.Context, string) (domain.Project, error)
 	Store(context.Context, domain.Project) error
@@ -32,6 +34,9 @@ func (w Workspace) Save(ctx context.Context, p domain.Project) (domain.Project, 
 	}
 
 	if p.ID == "" {
+		if p.Product.ResearchReport != "" {
+			return p, domain.ErrInvalid
+		}
 		p.ID = NewID()
 		p.Revision = 0
 	} else if !domain.ID.MatchString(p.ID) || p.Revision < 1 {
@@ -45,6 +50,17 @@ func (w Workspace) Save(ctx context.Context, p domain.Project) (domain.Project, 
 		}
 		if previous.Revision != p.Revision {
 			return p, domain.ErrConflict
+		}
+		// A report can be used as the basis for a direction without promoting
+		// any of its unverified listings into the competitor database.
+		if reportID := p.Product.ResearchReport; reportID != "" {
+			t, err := w.Task(ctx, p.ID, reportID)
+			if err != nil {
+				return p, err
+			}
+			if t.State != domain.Done || len(t.Result.Sources) == 0 || !slices.Contains(t.Result.Options, p.Product.Direction.Item) {
+				return p, domain.ErrInvalid
+			}
 		}
 		first = len(previous.Product.Designs)
 		if !p.Product.CanReplace(previous.Product) {

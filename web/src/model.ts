@@ -1,5 +1,5 @@
 export const pages = [
-  "概览",
+  "需求梳理",
   "市场调研",
   "商品方案",
   "供应链与成本",
@@ -7,6 +7,7 @@ export const pages = [
   "打样验证",
 ];
 export interface Summary {
+  Reports: number;
   ID: string;
   Name: string;
   Market: string;
@@ -99,6 +100,7 @@ export interface Message {
   };
 }
 export interface Product {
+  ResearchReport?: string;
   Direction?: Direction;
   Name: string;
   Market: string;
@@ -127,11 +129,13 @@ export const providerNames: Record<Provider, string> = {
   openai: "OpenAI",
 };
 export interface View {
+  reportCount: number;
+  researchFocus?: { report?: string; version: number };
   project: Project;
   p: Product;
   save: (patch: Partial<Product>) => Promise<boolean>;
   go: (page: number) => void;
-  ask: (prompt: string, search?: boolean) => void;
+  ask: (prompt: string, search?: boolean, target?: number) => void;
   preview?: Preview;
   chatOpen: boolean;
   ai: boolean;
@@ -232,15 +236,6 @@ export function normalize(row: Project) {
     p[k] ??= [];
   return row;
 }
-export function step(p: Product) {
-  if (p.Designs.length && p.Choice < 0) return 5;
-  if (!p.Evidence.length) return 1;
-  if (p.Choice < 0) return 2;
-  if (p.Selected < 0 || !p.Costs.Sale) return 3;
-  if (!p.Designs.length) return 4;
-  return 5;
-}
-
 export function isStarting(p: Product) {
   return (
     !p.Direction &&

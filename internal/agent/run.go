@@ -31,12 +31,12 @@ var (
 )
 
 func Run(ctx context.Context, model Model, p domain.Product, question, stage, mode string) (domain.Message, error) {
-	return Execute(ctx, model, p, domain.Request{Question: question, Stage: stage, Mode: mode}, nil, func(string, []string) error { return nil })
+	return Execute(ctx, model, p, domain.Request{Question: question, Stage: stage, Mode: mode}, Background{}, func(string, []string) error { return nil })
 }
 
 type Progress func(string, []string) error
 
-func Execute(ctx context.Context, model Model, p domain.Product, r domain.Request, recent []domain.Message, progress Progress) (domain.Message, error) {
+func Execute(ctx context.Context, model Model, p domain.Product, r domain.Request, background Background, progress Progress) (domain.Message, error) {
 	question, stage, mode := r.Question, r.Stage, r.Mode
 	msg := domain.Message{Question: question}
 	if len(question) > 8000 || strings.TrimSpace(question) == "" {
@@ -59,16 +59,16 @@ func Execute(ctx context.Context, model Model, p domain.Product, r domain.Reques
 		msg.Steps = c.Steps
 		return msg, nil
 	}
-	if shouldInterpret(p, r, recent) {
+	if shouldInterpret(p, r, background.Recent) {
 		if err := progress("正在梳理需求", nil); err != nil {
 			return msg, err
 		}
-		result, handled, err := interpret(ctx, model, p, r, recent, progress)
+		result, handled, err := interpret(ctx, model, p, r, background.Recent, progress)
 		if handled {
 			return result, err
 		}
 	}
-	prompt, err := promptFor(p, recent, question, stage)
+	prompt, err := promptFor(p, background, question, stage)
 	if err != nil {
 		return msg, err
 	}

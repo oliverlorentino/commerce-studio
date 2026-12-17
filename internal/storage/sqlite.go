@@ -30,7 +30,7 @@ func Open(path string) (SQLite, error) {
 }
 
 func (db SQLite) List(ctx context.Context) ([]domain.Summary, error) {
-	rows, err := db.QueryContext(ctx, "SELECT summary FROM projects ORDER BY updated DESC,rowid DESC")
+	rows, err := db.QueryContext(ctx, `SELECT summary, (SELECT COUNT(*) FROM tasks WHERE project=projects.id AND `+reportPredicate+`) FROM projects ORDER BY updated DESC,rowid DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -39,12 +39,14 @@ func (db SQLite) List(ctx context.Context) ([]domain.Summary, error) {
 	for rows.Next() {
 		var s domain.Summary
 		var raw []byte
-		if err = rows.Scan(&raw); err != nil {
+		var reports int
+		if err = rows.Scan(&raw, &reports); err != nil {
 			return nil, err
 		}
 		if err = json.Unmarshal(raw, &s); err != nil {
 			return nil, err
 		}
+		s.Reports = reports
 		out = append(out, s)
 	}
 	return out, rows.Err()

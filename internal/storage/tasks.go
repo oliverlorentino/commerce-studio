@@ -36,11 +36,28 @@ func (db SQLite) Task(ctx context.Context, project, id string) (domain.Task, err
 	return t, err
 }
 
+// Reports are a read model of completed retrievals, including old chat-mode
+// explorations. A decision applies to a draft, never to the source report.
+const reportPredicate = `state IN ('done','pending','approved','rejected','superseded')
+ AND json_array_length(CAST(result AS TEXT),'$.Sources')>0`
+
 func (db SQLite) History(ctx context.Context, project string, before int64, limit int) ([]domain.Task, error) {
+	return db.listTasks(ctx, project, before, limit, false)
+}
+
+func (db SQLite) Reports(ctx context.Context, project string, before int64, limit int) ([]domain.Task, error) {
+	return db.listTasks(ctx, project, before, limit, true)
+}
+
+func (db SQLite) listTasks(ctx context.Context, project string, before int64, limit int, reports bool) ([]domain.Task, error) {
 	if before == 0 {
 		before = math.MaxInt64
 	}
-	rows, err := db.QueryContext(ctx, "SELECT "+taskFields+" FROM tasks WHERE project=? AND seq<? ORDER BY seq DESC LIMIT ?", project, before, limit)
+	where := "project=? AND seq<?"
+	if reports {
+		where += " AND " + reportPredicate
+	}
+	rows, err := db.QueryContext(ctx, "SELECT "+taskFields+" FROM tasks WHERE "+where+" ORDER BY seq DESC LIMIT ?", project, before, limit)
 	if err != nil {
 		return nil, err
 	}

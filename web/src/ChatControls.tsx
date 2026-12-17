@@ -20,7 +20,7 @@ import {
   ArrowUpRight,
   SlidersHorizontal,
 } from "lucide-react";
-import { Provider, providerNames } from "./model";
+import { Provider, providerNames, pages } from "./model";
 import { Balance } from "./Balance";
 
 type ModelSettings = {
@@ -90,18 +90,19 @@ function Menu({
 }
 
 export function ChatHeader({
+  stage,
   provider,
   ai,
   allowKey,
   setKey,
   close,
-}: ModelSettings & { close: () => void }) {
+}: ModelSettings & { stage: string; close: () => void }) {
   const [wide, expand] = useState(false);
   return (
     <header className="chat-header" data-wide={wide}>
       <strong>
         <Sparkles />
-        项目助手
+        项目助手 <span className="chat-stage">{stage}</span>
       </strong>
       <Menu label="助手设置" position="below" trigger={<Ellipsis />}>
         {(dismiss) => (
@@ -205,16 +206,36 @@ const actions = [
     "按目标利润倒推成本，比较报价并起草询价方案",
   ],
 ] as const;
+const stageActions = [
+  ["梳理需求", "请总结已有需求，标出目前最影响决策的缺口。"],
+  ["比较方向", "请比较已有的市场资料，区分证据和假设，建议优先验证哪个方向。"],
+  ["起草商品规格", "结合已选方向，起草一份可以发给供应商询价的商品方案。"],
+  ["检查成本", "检查报价和成本，列出尚未计入的费用。"],
+  ["检查设计", "对照已采用的商品方案，检查最新设计还缺哪些打样细节。"],
+  ["准备验收清单", "根据最新设计和已有反馈，列出这次打样的验收清单。"],
+];
 type ActionProps = {
+  page: number;
   starting: boolean;
   ai: boolean;
   busy: boolean;
   run: (mode: string, text: string) => void;
 };
 
-function Actions({ starting, ai, busy, run }: ActionProps) {
+function Actions({ starting, page, ai, busy, run }: ActionProps) {
   return (
     <div className="chat-actions">
+      {!starting && ai && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => run("chat", stageActions[page][1])}
+        >
+          <Sparkles />
+          {stageActions[page][0]}
+          <ArrowUpRight />
+        </button>
+      )}
       {starting
         ? starters.map(([Icon, label, text]) => (
             <button
@@ -255,11 +276,11 @@ export function ChatWelcome({
       <div className="assistant-mark">
         <Sparkles />
       </div>
-      <h2>{action.starting ? "从哪里开始？" : "今天想推进哪一步？"}</h2>
+      <h2>{action.starting ? "从哪里开始？" : pages[action.page]}</h2>
       <p>
         {action.starting
           ? `关于「${name}」，先告诉我一点想法，我会帮你梳理成具体的产品需求。`
-          : `我可以结合「${name}」的项目资料，帮你调研、测算或拟定方案。`}
+          : `可以围绕「${name}」的${pages[action.page]}提问，或从下方选一项操作。`}
       </p>
       <Actions {...action} />
     </div>

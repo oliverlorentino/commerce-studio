@@ -5,6 +5,7 @@ export interface TaskRecord {
   ID: string;
   Revision: number;
   Seq: number;
+  Created: number;
   Mode: string;
   Provider: Provider | "";
   Stage: string;
@@ -36,6 +37,7 @@ export function useTasks(
   const [reload, refresh] = useState(0);
   const [offline, disconnect] = useState(false);
   const pending = useRef(false);
+  const submitted = useRef("");
   const alive = useRef(true);
   const running = rows.find((row) => row.State === "running");
   useEffect(() => {
@@ -44,9 +46,9 @@ export function useTasks(
       alive.current = false;
     };
   }, []);
-  // Only watch visible work. Reopening the panel reattaches to the durable record.
+  // A completed task can change the workspace even while chat is closed.
   useEffect(() => {
-    if (!open || working) return;
+    if (working) return;
     const ctl = new AbortController();
     let timer: number;
     async function sync(id?: string) {
@@ -116,6 +118,7 @@ export function useTasks(
     if (running || !Question.trim()) return false;
     return action(async () => {
       const ID = crypto.randomUUID().replaceAll("-", "");
+      submitted.current = ID;
       const body = {
         ID,
         Mode,
@@ -183,6 +186,7 @@ export function useTasks(
   }
   return {
     rows,
+    submitted,
     more,
     older,
     busy: working || !!running,

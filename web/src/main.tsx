@@ -26,7 +26,6 @@ import {
   View,
   api,
   blank,
-  pages,
   normalize,
   day,
 } from "./model";
@@ -36,6 +35,9 @@ import { Plans } from "./Plans";
 import { Supply } from "./Supply";
 import "./style.css";
 import "./chat.css";
+import { workflow } from "./workflow";
+import { Workflow } from "./Workflow";
+import "./workflow.css";
 const Studio = lazy(() => import("./Studio"));
 const Samples = lazy(() => import("./Samples"));
 const screens = [Overview, Research, Plans, Supply, Studio, Samples];
@@ -52,6 +54,16 @@ function App() {
   });
   const [project, select] = useState<Project>();
   const [page, setPage] = useState(0);
+  const [researchFocus, focusResearch] = useState<View["researchFocus"]>();
+  function go(i: number) {
+    if (i !== page) {
+      toggleWeb(false);
+      setPage(i);
+      window.scrollTo(0, 0);
+    }
+  }
+  const reportCount =
+    index.projects.find((s) => s.ID === project?.ID)?.Reports || 0;
   const [archived, archive] = useState(false);
   const [list, setList] = useState(false);
   const [query, search] = useState("");
@@ -65,7 +77,11 @@ function App() {
   const provider = override ?? index.defaultProvider;
   const ai = index.providers[provider] || sessionKeys[provider];
   const [chat, openChat] = useState(false);
-  const [draft, write] = useState("");
+  const [drafts, setDrafts] = useState<Record<number, string>>({});
+  const draft = drafts[page] || "";
+  function write(value: string, stage = page) {
+    setDrafts((old) => ({ ...old, [stage]: value }));
+  }
   const [web, toggleWeb] = useState(false);
   const [preview, showPreview] = useState<Preview>();
 
@@ -90,7 +106,8 @@ function App() {
     openChat(false);
     toggleWeb(false);
     showPreview(undefined);
-    write("");
+    focusResearch(undefined);
+    setDrafts({});
     setPage(0);
     if (!id) {
       select(undefined);
@@ -99,10 +116,19 @@ function App() {
     }
     wait(true);
     try {
-      const next = normalize(await api<Project>("projects/" + id));
+      const [raw, summary] = await Promise.all([
+        api<Project>("projects/" + id),
+        api<Index>("projects"),
+      ]);
+      const next = normalize(raw);
       if (ticket === seq.current) {
         select(next);
-        if (isStarting(next.Product)) openChat(true);
+        setIndex(summary);
+        const count =
+          summary.projects.find((s) => s.ID === next.ID)?.Reports || 0;
+        setPage(workflow(next.Product, count).current);
+        if (isStarting(next.Product) && !count) openChat(true);
+        window.scrollTo(0, 0);
       }
     } catch (e) {
       fail(String(e));
@@ -117,6 +143,14 @@ function App() {
     try {
       const old = create ? undefined : project;
       const Product = { ...(old?.Product || blank()), ...patch };
+      if (
+        Product.ResearchReport &&
+        !patch.ResearchReport &&
+        Product.ResearchReport === old?.Product.ResearchReport &&
+        (Product.Direction?.Item !== old.Product.Direction?.Item ||
+          Product.Market !== old.Product.Market)
+      )
+        delete Product.ResearchReport;
       const next = normalize(
         await api<Project>(
           "projects" + (old ? "/" + old.ID : ""),
@@ -130,10 +164,11 @@ function App() {
       edit(undefined);
       if (create) {
         setPage(0);
-        write("");
+        setDrafts({});
         openChat(true);
         toggleWeb(false);
         showPreview(undefined);
+        focusResearch(undefined);
         archive(false);
       }
       await reload().catch(() => fail("项目已保存，请刷新列表。"));
@@ -155,7 +190,9 @@ function App() {
     project,
     p: project.Product,
     save,
-    go: setPage,
+    go,
+    reportCount,
+    researchFocus,
     preview:
       preview?.id === project.ID &&
       preview.revision === project.Revision &&
@@ -163,9 +200,10 @@ function App() {
         ? preview
         : undefined,
     chatOpen: chat,
-    ask: (q, search = false) => {
+    ask: (q, search = false, target = page) => {
+      go(target);
       toggleWeb(search);
-      if (q) write(q);
+      if (q) write(q, target);
       openChat(true);
     },
     ai,
@@ -250,7 +288,7 @@ function App() {
             </button>
           )}
         </header>
-        <div className="canvas">
+        <div className={view ? "canvas project-canvas" : "canvas"}>
           {error && !modal && <div role="alert">{error}</div>}
           {loading ? (
             <p>正在加载…</p>
@@ -309,7 +347,7 @@ function App() {
                     <span className="details">
                       <span>
                         <Search />
-                        {x.Evidence} 条调研
+                        {x.Reports || 0} 份报告 · {x.Evidence} 个竞品
                       </span>
                       <span>
                         <Box />
@@ -338,20 +376,7 @@ function App() {
                   编辑项目
                 </button>
               </header>
-              <div className="tabs">
-                {pages.map((label, i) => (
-                  <button
-                    key={label}
-                    className={page === i ? "active" : ""}
-                    onClick={() => {
-                      if (page !== i) toggleWeb(false);
-                      setPage(i);
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+              <Workflow {...view} page={page} />
               <Suspense fallback={<p>加载设计工具…</p>}>
                 <Screen
                   key={
@@ -376,6 +401,16 @@ function App() {
                 : old,
             );
             reload().catch(() => fail("项目已保存，请刷新列表。"));
+          }}
+          onReport={(id, move) => {
+            focusResearch((old) => ({
+              report: id,
+              version: (old?.version || 0) + 1,
+            }));
+            if (move && page === 0) go(1);
+            if (!move) window.scrollTo(0, 0);
+            if (move)
+              reload().catch(() => fail("报告已保存，刷新项目列表失败。"));
           }}
           showPreview={showPreview}
           web={web}

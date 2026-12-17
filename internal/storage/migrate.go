@@ -35,6 +35,9 @@ func migrate(db *sql.DB) error {
 			return err
 		}
 	}
+	if _, err := tx.Exec("CREATE INDEX IF NOT EXISTS project_reports ON tasks(project,seq DESC) WHERE " + reportPredicate); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 func migrateHistory(tx *sql.Tx) error {

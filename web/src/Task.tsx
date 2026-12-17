@@ -58,6 +58,11 @@ export function Task({
   stale: boolean;
 }) {
   const draft = msg.Draft;
+  const answer = msg.Answer && (
+    <Suspense fallback={<p>{msg.Answer}</p>}>
+      <Answer text={msg.Answer} />
+    </Suspense>
+  );
   return (
     <section className="task">
       <p className="question">{msg.Question}</p>
@@ -77,10 +82,17 @@ export function Task({
           ))}
         </details>
       )}
-      {msg.Answer && (
-        <Suspense fallback={<p>{msg.Answer}</p>}>
-          <Answer text={msg.Answer} />
-        </Suspense>
+      {msg.Options?.length && msg.Sources?.length ? (
+        <details>
+          <summary>
+            <FileText />
+            调研完成 · {msg.Options.length} 个方向
+            <ChevronRight />
+          </summary>
+          {answer}
+        </details>
+      ) : (
+        answer
       )}
       {!!msg.Sources?.length && (
         <details>

@@ -59,6 +59,7 @@ type Proposal struct {
 }
 
 type Product struct {
+	ResearchReport                      string     `json:",omitempty"`
 	Direction                           *Direction `json:",omitempty"`
 	Name, Market, Idea, Channel, Sample string
 	Evidence                            []Evidence
@@ -79,6 +80,7 @@ type Project struct {
 }
 
 type Summary struct {
+	Reports                  int
 	ID, Name, Market, Sample string
 	Updated                  int64
 	Archived                 bool
@@ -90,6 +92,9 @@ func (p Product) Validate() error {
 		return ErrInvalid
 	}
 	if p.Choice < -1 || p.Choice >= len(p.Plans) || p.Selected < -1 || p.Selected >= len(p.Quotes) {
+		return ErrInvalid
+	}
+	if p.ResearchReport != "" && (!ID.MatchString(p.ResearchReport) || p.Direction == nil) {
 		return ErrInvalid
 	}
 	if p.Direction != nil && !p.Brief().Ready() {

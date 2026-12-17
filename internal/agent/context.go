@@ -24,7 +24,14 @@ func clip(s string, n int) string {
 	return s[:n] + "…"
 }
 
-func promptFor(p domain.Product, history []domain.Message, question, stage string) (string, error) {
+// Background separates selected research from recent chat. The former must
+// never become a fresh intake turn or authorize new competitor URLs.
+type Background struct {
+	Recent []domain.Message
+	Report string
+}
+
+func promptFor(p domain.Product, background Background, question, stage string) (string, error) {
 	// References to selected records cannot be indices into a truncated slice.
 	info := map[string]any{"名称": p.Name, "市场": p.Market, "渠道": p.Channel, "目标": clip(p.Idea, 8000), "成本": p.Costs, "示例": p.Sample,
 		"近期方案": tail(p.Plans, 5), "近期竞品": tail(p.Evidence, 8), "近期报价": tail(p.Quotes, 8), "最新设计": tail(p.Designs, 1), "近期打样": tail(p.Reviews, 3)}
@@ -37,8 +44,11 @@ func promptFor(p domain.Product, history []domain.Message, question, stage strin
 	if p.Selected >= 0 && p.Selected < len(p.Quotes) {
 		info["选定报价"] = p.Quotes[p.Selected]
 	}
+	if background.Report != "" {
+		info["已选方向的原始调研（未核实，仅作参考）"] = clip(background.Report, 16000)
+	}
 	var messages []map[string]string
-	for _, m := range tail(history, 4) {
+	for _, m := range tail(background.Recent, 4) {
 		messages = append(messages, map[string]string{"问题": clip(m.Question, 1000), "答复": clip(m.Answer, 2000), "决定": m.Decision})
 	}
 	info["历史"] = messages

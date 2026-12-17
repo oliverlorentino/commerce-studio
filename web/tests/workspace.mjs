@@ -188,7 +188,7 @@ test("isolated project workflow", { timeout: 60000 }, async (t) => {
   await click("关闭助手");
   await page.setViewportSize({ width: 390, height: 844 });
   for (const tab of [
-    "概览",
+    "需求梳理",
     "市场调研",
     "商品方案",
     "供应链与成本",
@@ -232,6 +232,15 @@ async function verifyIntake(page, click, fill) {
     Channel: "",
   };
   const tasks = [];
+  const reports = () => tasks.filter((t) => t.Result.Sources?.length);
+  await page.route("**/api/projects", async (route) => {
+    const index = await (await route.fetch()).json();
+    index.projects.find((p) => p.ID === project.ID).Reports = reports().length;
+    await route.fulfill({ json: index });
+  });
+  await page.route("**/api/projects/" + project.ID + "/reports?*", (route) =>
+    route.fulfill({ json: reports() }),
+  );
   await page.route(path, async (route) => {
     if (route.request().method() === "GET")
       return route.fulfill({ json: tasks });
@@ -247,6 +256,8 @@ async function verifyIntake(page, click, fill) {
         Question,
         Revision,
         State: "done",
+        Seq: 2,
+        Created: Date.now(),
         Result: {
           Question,
           Answer: "可以先比较两种收纳方式。",
@@ -337,13 +348,31 @@ async function verifyIntake(page, click, fill) {
   await click("收窄侧栏");
   assert.equal(await page.getByText("确认需求").count(), 0);
   await click("先调研商品方向");
-  await page.getByText("调研候选方向").waitFor();
+  await page.locator(".report .option-name").last().waitFor();
+  assert.equal(
+    await page.locator(".stepper [aria-current]").getAttribute("aria-label"),
+    "市场调研",
+  );
+  assert.equal(await page.locator(".chat-stage").innerText(), "市场调研");
+  await page.locator(".option-heading .outline").last().click();
+  await page.getByText("确认商品方向").waitFor();
+  assert.ok(await page.getByText("确认并进入商品方案").isDisabled());
+  await page.keyboard.press("Escape");
   assert.equal(tasks[0].Provider, "deepseek");
   assert.equal(tasks[0].Mode, "explore");
+  await page.locator(".refine-direction summary").click();
   await page.locator("aside .direction-choices button").last().click();
   const selected = await page.getByLabel("提问", { exact: true }).inputValue();
   assert.ok(selected.includes("夹持式收纳架"));
   assert.equal(tasks.length, 2);
+  await click("商品方案");
+  assert.equal(await page.getByLabel("提问", { exact: true }).inputValue(), "");
+  await page.locator(".chat-stage").filter({ hasText: "商品方案" }).waitFor();
+  await click("市场调研");
+  assert.equal(
+    await page.getByLabel("提问", { exact: true }).inputValue(),
+    selected,
+  );
   await fill("提问", selected + "日本，帮租客在小书桌整理文具，要免打孔");
   await click("发送");
   await page.getByText("待确认的项目需求").waitFor();
@@ -351,9 +380,13 @@ async function verifyIntake(page, click, fill) {
   await page.getByText("需求详情与调研问题").click();
   await page.locator("aside").getByText("免打孔", { exact: true }).waitFor();
   await click("确认需求");
+  await page.getByText("商品规格书").waitFor();
+  await page.locator(".plan-context").waitFor();
+  await click("需求梳理");
   await page.getByText("需求摘要", { exact: true }).waitFor();
   await page.locator("main").getByText(brief.Summary).waitFor();
-  await click("准备联网调研");
+  await click("市场调研");
+  await click("补充调研");
   assert.ok(
     (await page.getByLabel("提问", { exact: true }).inputValue()).includes(
       direction.Research,

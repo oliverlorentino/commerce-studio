@@ -26,7 +26,7 @@ func shouldInterpret(p domain.Product, r domain.Request, recent []domain.Message
 	if r.Mode != "chat" {
 		return false
 	}
-	if r.Stage == "概览" || (p.Direction == nil && p.Idea == "" && len(p.Plans)+len(p.Evidence)+len(p.Designs)+len(p.Quotes) == 0) {
+	if r.Stage == "概览" || r.Stage == "需求梳理" || (p.Direction == nil && p.Idea == "" && len(p.Plans)+len(p.Evidence)+len(p.Designs)+len(p.Quotes) == 0) {
 		return true
 	}
 	if n := len(recent); n > 0 {

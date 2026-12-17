@@ -70,6 +70,9 @@ func (t Task) Decide(p Project, decision State) (Project, error) {
 		if !b.Ready() || len(d.Evidence)+len(d.Plans) > 0 || d.Design != nil {
 			return p, ErrInvalid
 		}
+		if v.Direction == nil || v.Direction.Item != b.Item || v.Market != b.Market {
+			v.ResearchReport = ""
+		}
 		direction := b.Direction
 		v.Direction = &direction
 		v.Market, v.Channel, v.Idea = b.Market, b.Channel, b.Summary

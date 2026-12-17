@@ -13,6 +13,7 @@ import (
 )
 
 type TaskStore interface {
+	Reports(context.Context, string, int64, int) ([]domain.Task, error)
 	Load(context.Context, string) (domain.Project, error)
 	BeginTask(context.Context, domain.Task) (domain.Task, error)
 	Task(context.Context, string, string) (domain.Task, error)
@@ -54,6 +55,13 @@ func (s *Tasks) Acquire() (func(), error) {
 	default:
 		return nil, domain.ErrBusy
 	}
+}
+
+func (s *Tasks) Reports(ctx context.Context, project string, before int64) ([]domain.Task, error) {
+	if !domain.ID.MatchString(project) || before < 0 {
+		return nil, domain.ErrInvalid
+	}
+	return s.store.Reports(ctx, project, before, 10)
 }
 
 func (s *Tasks) History(ctx context.Context, project string, before int64) ([]domain.Task, error) {
@@ -107,13 +115,22 @@ func (s *Tasks) Start(ctx context.Context, project string, r domain.Request, mod
 	if err != nil {
 		return t, err
 	}
-	var history []domain.Message
+	var background agent.Background
 	if !r.Local() {
 		rows, err := s.store.History(ctx, project, 0, 20)
 		if err != nil {
 			return t, err
 		}
-		history = conversationHistory(rows, r.Provider, p.Revision)
+		background.Recent = conversationHistory(rows, r.Provider, p.Revision)
+		if id := p.Product.ResearchReport; id != "" && r.Stage == "商品方案" {
+			report, err := s.store.Task(ctx, project, id)
+			if err != nil {
+				return t, err
+			}
+			if report.Provider == r.Provider && report.State == domain.Done {
+				background.Report = report.Result.Answer
+			}
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -154,12 +171,12 @@ func (s *Tasks) Start(ctx context.Context, project string, r domain.Request, mod
 			delete(s.active, t.ID)
 			s.mu.Unlock()
 		}()
-		s.execute(run, t, p.Product, model, history)
+		s.execute(run, t, p.Product, model, background)
 	})
 	return t, nil
 }
 
-func (s *Tasks) execute(ctx context.Context, t domain.Task, p domain.Product, model agent.Model, history []domain.Message) {
+func (s *Tasks) execute(ctx context.Context, t domain.Task, p domain.Product, model agent.Model, background agent.Background) {
 	defer func() {
 		if recover() != nil {
 			slog.Error("agent panic", "task", t.ID)
@@ -174,7 +191,7 @@ func (s *Tasks) execute(ctx context.Context, t domain.Task, p domain.Product, mo
 		t.Detail = detail
 		return s.store.Transition(ctx, t, domain.Running, nil)
 	}
-	msg, err := agent.Execute(ctx, model, p, t.Request, history, progress)
+	msg, err := agent.Execute(ctx, model, p, t.Request, background, progress)
 	switch {
 	case errors.Is(ctx.Err(), context.Canceled):
 		t.State, t.Detail = domain.Interrupted, "服务停止，任务已中断。"

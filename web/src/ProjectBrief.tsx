@@ -58,7 +58,14 @@ export function BriefDetails({
     </section>
   );
 }
-export function ProjectBrief({ p, go, ask, preview, chatOpen }: View) {
+export function ProjectBrief({
+  p,
+  go,
+  ask,
+  preview,
+  chatOpen,
+  reportCount,
+}: View) {
   const saved = p.Direction && {
     ...p.Direction,
     Market: p.Market,
@@ -121,7 +128,7 @@ export function ProjectBrief({ p, go, ask, preview, chatOpen }: View) {
         )}
       </header>
       <BriefDetails brief={brief} />
-      {preview?.options?.length && (
+      {!!preview?.options?.length && !reportCount && (
         <div className="research-focus">
           <small>
             <ScanSearch />
@@ -143,9 +150,9 @@ export function ProjectBrief({ p, go, ask, preview, chatOpen }: View) {
         <div className="brief-note">
           <small>
             {preview.pending
-              ? "确认后将更新概览，暂不启动联网搜索。"
+              ? "确认后将更新项目需求，暂不启动联网搜索。"
               : preview.options?.length
-                ? "调研结果已保存在对话中。选定方向后，再确认产品需求。"
+                ? "调研报告已收录到市场调研。选定方向后，再确认产品需求。"
                 : "可以继续补充，或让助手先调研商品方向。"}
           </small>
           {!chatOpen && (
@@ -159,19 +166,25 @@ export function ProjectBrief({ p, go, ask, preview, chatOpen }: View) {
         <div className="research-focus">
           <small>
             <ScanSearch />
-            下一步 · 市场调研
+            {reportCount ? "调研问题" : "下一步 · 市场调研"}
           </small>
           <p>{brief.Research}</p>
-          <button
-            className="primary"
-            onClick={() => {
-              go(1);
-              ask(researchPrompt(p), true);
-            }}
-          >
-            准备联网调研
-            <ArrowRight />
-          </button>
+          {reportCount ? (
+            <button className="outline" onClick={() => go(1)}>
+              查看调研报告
+              <ArrowRight />
+            </button>
+          ) : (
+            <button
+              className="primary"
+              onClick={() => {
+                ask(researchPrompt(p), true, 1);
+              }}
+            >
+              准备联网调研
+              <ArrowRight />
+            </button>
+          )}
         </div>
       )}
     </section>

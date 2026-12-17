@@ -1,7 +1,8 @@
 import React, { useRef, useEffect } from "react";
 import { X, Box, ArrowRight } from "lucide-react";
+import { workflow } from "./workflow";
 import { ProjectBrief } from "./ProjectBrief";
-import { isStarting, Product, View, pages, step, usd } from "./model";
+import { isStarting, Product, View, pages, usd } from "./model";
 export function Modal({
   title,
   close,
@@ -169,9 +170,9 @@ export function ProjectForm({
 }
 export function Overview(view: View) {
   const { p, go, preview } = view;
-  const next = step(p);
+  const next = workflow(p, view.reportCount).current;
   const items = [
-    p.Evidence.length + " 条记录",
+    view.reportCount + " 份报告 · " + p.Evidence.length + " 个竞品",
     p.Plans[p.Choice]?.Name || "待选定",
     p.Selected >= 0 ? usd(p.Quotes[p.Selected].Price) + " / 件" : "待询价",
     p.Designs.length + " 个版本",
@@ -193,9 +194,11 @@ export function Overview(view: View) {
             <p>
               {p.Idea || "可以在「编辑项目」中补充目标人群与预计交付条件。"}
             </p>
-            <button className="primary" onClick={() => go(next)}>
-              继续{pages[next]} <ArrowRight />
-            </button>
+            {next === 0 && (
+              <button className="primary" onClick={() => view.ask("")}>
+                和助手梳理需求 <ArrowRight />
+              </button>
+            )}
           </div>
         </article>
       )}

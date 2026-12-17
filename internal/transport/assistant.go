@@ -40,18 +40,20 @@ func (a API) start(w http.ResponseWriter, r *http.Request) {
 	respond(w, t, err)
 }
 
-func (a API) history(w http.ResponseWriter, r *http.Request) {
-	var before int64
-	if raw := r.URL.Query().Get("before"); raw != "" {
-		n, err := strconv.ParseInt(raw, 10, 64)
-		if err != nil {
-			respond(w, nil, domain.ErrInvalid)
-			return
+func (a API) history(list func(context.Context, string, int64) ([]domain.Task, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var before int64
+		if raw := r.URL.Query().Get("before"); raw != "" {
+			n, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil {
+				respond(w, nil, domain.ErrInvalid)
+				return
+			}
+			before = n
 		}
-		before = n
+		tasks, err := list(r.Context(), r.PathValue("id"), before)
+		respond(w, tasks, err)
 	}
-	tasks, err := a.Tasks.History(r.Context(), r.PathValue("id"), before)
-	respond(w, tasks, err)
 }
 
 func (a API) task(w http.ResponseWriter, r *http.Request) {

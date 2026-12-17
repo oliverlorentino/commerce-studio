@@ -40,7 +40,7 @@ func TestExplorationFromPartialBrief(t *testing.T) {
 	m := &explorationFixture{reply: Interpretation{Intent: "clarify", Question: "想做哪种形式？"}, sources: []string{"javascript:bad", "https://example.com/memorial", "https://example.com/memorial"}}
 	run := func(q string) domain.Message {
 		t.Helper()
-		res, err := Execute(ctx, m, p, domain.Request{Stage: "概览", Mode: "chat", Question: q}, history, func(string, []string) error { return nil })
+		res, err := Execute(ctx, m, p, domain.Request{Stage: "概览", Mode: "chat", Question: q}, Background{Recent: history}, func(string, []string) error { return nil })
 		if err != nil {
 			t.Fatal(err)
 		}
