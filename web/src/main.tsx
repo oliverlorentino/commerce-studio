@@ -35,6 +35,7 @@ import { Research } from "./Research";
 import { Plans } from "./Plans";
 import { Supply } from "./Supply";
 import "./style.css";
+import "./chat.css";
 const Studio = lazy(() => import("./Studio"));
 const Samples = lazy(() => import("./Samples"));
 const screens = [Overview, Research, Plans, Supply, Studio, Samples];

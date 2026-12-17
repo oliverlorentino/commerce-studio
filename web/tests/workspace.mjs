@@ -68,12 +68,14 @@ test("isolated project workflow", { timeout: 60000 }, async (t) => {
       },
     });
   });
+  await click("助手设置");
   await click("查询余额");
   await page.getByText("可用 · CNY 5.00").waitFor();
   assert.deepEqual(balanceRequest, { Credential: "sk-fixture" });
   await picker.selectOption("openai");
   await page.getByLabel("OpenAI API Key").waitFor();
   await picker.selectOption("deepseek");
+  await click("助手设置");
   await click("清除本页 DeepSeek 密钥");
   await click("按预算拟案");
   await page.getByText("待确认的新增内容").waitFor();
@@ -82,6 +84,7 @@ test("isolated project workflow", { timeout: 60000 }, async (t) => {
   await click("确认写入项目");
   await page.getByText("已写入项目").waitFor();
   await page.locator("main article").filter({ hasText: "成本验证" }).waitFor();
+  await click("快捷操作");
   await click("按预算拟案");
   await click("放弃");
   await page.getByText("已放弃草稿").waitFor();
@@ -89,9 +92,21 @@ test("isolated project workflow", { timeout: 60000 }, async (t) => {
   await open();
   await click("商品方案");
   assert.equal(await page.locator("main article").count(), 2);
+  await click("快捷操作");
   await click("算利润");
+  await page
+    .locator(".task:last-of-type .question")
+    .filter({ hasText: "按已保存的成本测算利润" })
+    .waitFor();
+  await page.locator(".task:last-of-type .chat-trace summary").click();
   await page.getByText("计算单件利润", { exact: true }).last().waitFor();
+  await click("快捷操作");
   await click("比报价");
+  await page
+    .locator(".task:last-of-type .question")
+    .filter({ hasText: "比较项目报价" })
+    .waitFor();
+  await page.locator(".task:last-of-type .chat-trace summary").click();
   await page.getByText("逐笔比较报价", { exact: true }).last().waitFor();
   await click("关闭助手");
   let downloads = 0;
@@ -117,7 +132,7 @@ test("isolated project workflow", { timeout: 60000 }, async (t) => {
   await fill("项目标题", "杯垫实验");
   await click("创建项目");
   await page.getByRole("heading", { name: "杯垫实验" }).waitFor();
-  await page.getByText("先聊聊你的产品想法").waitFor();
+  await page.getByRole("heading", { name: "项目需求", exact: true }).waitFor();
   await page.getByText(/关于「杯垫实验」/).waitFor();
   await click("关闭助手");
   await click("市场调研");
@@ -234,7 +249,13 @@ async function verifyIntake(page, click, fill) {
       Result: first
         ? {
             Question,
-            Answer: "想先在哪个国家销售？",
+            Answer: [
+              "### 想先在哪个国家销售？",
+              "**备选市场**",
+              "| 市场 | 渠道 |\n|---|---|\n| 日本 | 电商 |",
+              "![外部图片](https://example.invalid/image.png) [不安全地址](javascript:alert)",
+              ...Array(24).fill("补充说明。"),
+            ].join("\n\n"),
             Intake: { Item: direction.Item },
           }
         : {
@@ -265,15 +286,35 @@ async function verifyIntake(page, click, fill) {
   });
   await fill("DeepSeek API Key", "sk-fixture");
   await click("本页启用");
+  await click("从产品想法开始");
+  assert.equal(
+    await page.getByLabel("提问", { exact: true }).inputValue(),
+    "我想做一款",
+  );
+  assert.equal(tasks.length, 0);
   await fill("提问", "我想做桌面收纳架");
   await click("发送");
   await page.getByText("梳理中", { exact: true }).waitFor();
   await page.getByText("想先在哪个国家销售？").waitFor();
+  const reply = page.locator("aside .answer");
+  await reply.locator("table").waitFor();
+  assert.equal(await reply.locator("img,a").count(), 0);
+  assert.ok(
+    await reply
+      .locator("h3")
+      .evaluate((h) => h.getBoundingClientRect().top >= 0),
+  );
+  await click("回到最新消息");
+  await click("加宽侧栏");
+  assert.ok(await page.locator("aside").evaluate((a) => a.clientWidth > 450));
+  await click("收窄侧栏");
   assert.equal(await page.getByText("确认需求").count(), 0);
   await fill("提问", "日本，帮租客在小书桌整理文具，要免打孔");
   await click("发送");
   await page.getByText("待确认的项目需求").waitFor();
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByText("需求详情与调研问题").click();
+  await page.locator("aside").getByText("免打孔", { exact: true }).waitFor();
   await click("确认需求");
   await page.getByText("需求摘要", { exact: true }).waitFor();
   await page.locator("main").getByText(brief.Summary).waitFor();

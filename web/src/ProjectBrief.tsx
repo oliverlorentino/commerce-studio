@@ -32,7 +32,9 @@ export function BriefDetails({
     <section
       className={compact ? "brief-details brief-compact" : "brief-details"}
     >
-      {brief.Summary && <p className="brief-summary">{brief.Summary}</p>}
+      {!compact && brief.Summary && (
+        <p className="brief-summary">{brief.Summary}</p>
+      )}
       <dl>
         {fields.map(
           ([key, title, Icon]) =>
@@ -48,10 +50,10 @@ export function BriefDetails({
         )}
       </dl>
       {compact && brief.Research && (
-        <details>
-          <summary>下一步调研问题</summary>
+        <div className="draft-research">
+          <small>下一步调研问题</small>
           <p>{brief.Research}</p>
-        </details>
+        </div>
       )}
     </section>
   );
@@ -71,9 +73,11 @@ export function ProjectBrief({ p, go, ask, preview, chatOpen }: View) {
         <div className="brief-icon">
           <MessageSquareText />
         </div>
-        <h2>先聊聊你的产品想法</h2>
+        <h2>{chatOpen ? "项目需求" : "先聊聊你的产品想法"}</h2>
         <p>
-          从一个场景、一类买家，或一个想解决的问题开始。助手会边聊边整理，把你确认的需求放在这里。
+          {chatOpen
+            ? "和助手对话时，这里会同步整理你的产品想法。"
+            : "从一个场景、一类买家，或一个想解决的问题开始。助手会边聊边整理，把你确认的需求放在这里。"}
         </p>
         <div className="brief-hints">
           <span>

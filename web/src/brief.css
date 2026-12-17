@@ -87,9 +87,6 @@
   margin: 0;
   white-space: pre-wrap;
 }
-.brief-compact .brief-summary {
-  font-size: 13px;
-}
 .brief-compact dl {
   margin: 8px 0;
 }
@@ -100,9 +97,6 @@
 }
 .brief-compact dt svg {
   display: none;
-}
-.brief-compact details {
-  margin: 6px 0 12px;
 }
 .brief-note {
   justify-content: space-between;
@@ -124,13 +118,8 @@
 .research-focus p:last-child {
   margin-bottom: 0;
 }
-.aside-intro {
-  margin: 22px 0 18px;
-  line-height: 1.8;
-  color: #414844;
-}
 @container (max-width:480px) {
-  .brief-details dl div {
+  .project-brief .brief-details dl div {
     grid-template-columns: 90px 1fr;
   }
   .brief-welcome {
