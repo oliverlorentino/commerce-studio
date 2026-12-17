@@ -16,16 +16,17 @@ import (
 type API struct {
 	uploads   chan struct{}
 	Workspace application.Workspace
-	AI        ai.Client
+	AI        ai.Providers
 	Tasks     *application.Tasks
 }
 
-func New(w application.Workspace, c ai.Client, tasks *application.Tasks, dir string) http.Handler {
+func New(w application.Workspace, c ai.Providers, tasks *application.Tasks, dir string) http.Handler {
 	a := API{Workspace: w, AI: c, Tasks: tasks, uploads: make(chan struct{}, 2)}
 	m := http.NewServeMux()
 	m.HandleFunc("GET /api/projects", func(w http.ResponseWriter, r *http.Request) {
 		list, err := a.Workspace.List(r.Context())
-		respond(w, map[string]any{"projects": list, "ai": c.Key != ""}, err)
+		respond(w, map[string]any{"projects": list, "ai": c.Configured(c.Default), "defaultProvider": c.Default,
+			"providers": map[string]bool{ai.DeepSeek: c.Configured(ai.DeepSeek), ai.OpenAI: c.Configured(ai.OpenAI)}}, err)
 	})
 	m.HandleFunc("GET /api/projects/{id}", func(w http.ResponseWriter, r *http.Request) {
 		p, err := a.Workspace.Load(r.Context(), r.PathValue("id"))
@@ -33,6 +34,7 @@ func New(w application.Workspace, c ai.Client, tasks *application.Tasks, dir str
 	})
 	m.HandleFunc("POST /api/projects", a.save)
 	m.HandleFunc("PUT /api/projects/{id}", a.save)
+	m.HandleFunc("POST /api/providers/deepseek/balance", a.balance)
 	m.HandleFunc("POST /api/profit", func(w http.ResponseWriter, r *http.Request) {
 		var v domain.Costs
 		if decode(w, r, &v) {

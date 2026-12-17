@@ -93,6 +93,11 @@ export interface Project {
   Revision: number;
   Updated: number;
 }
+export type Provider = "deepseek" | "openai";
+export const providerNames: Record<Provider, string> = {
+  deepseek: "DeepSeek",
+  openai: "OpenAI",
+};
 export interface View {
   project: Project;
   p: Product;
@@ -100,6 +105,7 @@ export interface View {
   go: (page: number) => void;
   ask: (prompt: string) => void;
   ai: boolean;
+  imageAI: boolean;
 }
 export function blank(): Product {
   return {
@@ -135,9 +141,25 @@ export const usd = (c: number) =>
   );
 export const day = (d: number) =>
   new Date(d).toLocaleDateString("zh-CN", { month: "short", day: "numeric" });
-let sessionKey = "";
-export function configureKey(value: string) {
-  sessionKey = value;
+const credentials: Record<Provider, string> = { deepseek: "", openai: "" };
+export function configureKey(provider: Provider, value: string) {
+  credentials[provider] = value;
+}
+function requestBody(path: string, method: string, data: unknown) {
+  if (method !== "POST" || !data || typeof data !== "object") return data;
+  if (path === "providers/deepseek/balance" && credentials.deepseek)
+    return { Credential: credentials.deepseek };
+  const task = data as { Mode?: string; Provider?: Provider };
+  const provider =
+    path.endsWith("/assistant") && task.Mode === "image"
+      ? "openai"
+      : path.endsWith("/tasks") &&
+          (task.Mode === "chat" || task.Mode === "search")
+        ? task.Provider
+        : undefined;
+  return provider && credentials[provider]
+    ? { ...data, Credential: credentials[provider] }
+    : data;
 }
 export async function api<T>(
   path: string,
@@ -158,17 +180,7 @@ export async function api<T>(
             ? data.type
             : "application/json",
     },
-    body: file
-      ? data
-      : JSON.stringify(
-          (path.endsWith("/assistant") ||
-            (path.endsWith("/tasks") &&
-              method === "POST" &&
-              ["chat", "search"].includes((data as { Mode: string }).Mode))) &&
-            sessionKey
-            ? { ...(data as object), Credential: sessionKey }
-            : data,
-        ),
+    body: file ? data : JSON.stringify(requestBody(path, method, data)),
   });
   if (!r.ok) throw Error((await r.text()).slice(0, 160));
   return r.json();

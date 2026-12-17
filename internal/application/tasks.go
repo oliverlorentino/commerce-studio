@@ -85,6 +85,10 @@ func (s *Tasks) Start(ctx context.Context, project string, r domain.Request, mod
 			return t, err
 		}
 		for _, row := range rows {
+			// Switching providers must not forward the other provider's transcript.
+			if row.Provider != r.Provider {
+				continue
+			}
 			if row.Result.Answer != "" {
 				history = append(history, row.Result)
 			}
@@ -163,6 +167,10 @@ func (s *Tasks) execute(ctx context.Context, t domain.Task, p domain.Product, mo
 		t.State, t.Detail = domain.Failed, "已达执行上限，请缩小任务范围。"
 	case errors.Is(err, agent.ErrPermission):
 		t.State, t.Detail = domain.Failed, "密钥无效或无模型访问权限。"
+	case errors.Is(err, agent.ErrBalance):
+		t.State, t.Detail = domain.Failed, "该平台 API 余额或可用额度不足，请检查账单或切换供应商。"
+	case errors.Is(err, agent.ErrNoSources):
+		t.State, t.Detail = domain.Failed, "本次搜索未返回可核对的来源，请调整商品关键词后重试。"
 	case errors.Is(err, agent.ErrQuota):
 		t.State, t.Detail = domain.Failed, "请求受限，请稍后再试或核对账户额度。"
 	case errors.Is(err, domain.ErrInvalid):

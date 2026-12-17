@@ -54,7 +54,11 @@ func run() error {
 		return err
 	}
 	defer tasks.Close()
-	handler := transport.New(application.Workspace{Store: db}, ai.Client{Key: os.Getenv("OPENAI_API_KEY")}, tasks, "web/dist")
+	providers, err := ai.NewProviders(os.Getenv("DEEPSEEK_API_KEY"), os.Getenv("OPENAI_API_KEY"), os.Getenv("STUDIO_AI_PROVIDER"))
+	if err != nil {
+		return err
+	}
+	handler := transport.New(application.Workspace{Store: db}, providers, tasks, "web/dist")
 	server := http.Server{Addr: address, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 60 * time.Second, WriteTimeout: 150 * time.Second, IdleTimeout: 90 * time.Second}
 	listener, err := net.Listen("tcp", address)
 	if err != nil {

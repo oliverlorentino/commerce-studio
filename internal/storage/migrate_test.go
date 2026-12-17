@@ -40,3 +40,27 @@ func TestMigrateHistoryOnce(t *testing.T) {
 		db.Close()
 	}
 }
+
+func TestProviderMigration(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "v1.db")
+	raw, err := sql.Open("sqlite3", file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = raw.Exec(`CREATE TABLE tasks(seq INTEGER PRIMARY KEY,id TEXT,project TEXT,revision INTEGER,mode TEXT,stage TEXT,question TEXT,created INTEGER,updated INTEGER,state TEXT,detail TEXT,result BLOB);
+ INSERT INTO tasks VALUES(1,'a','p',2,'search','','question',1,2,'done','','{"Answer":"answer"}'),(2,'b','p',2,'profit','','question',2,3,'done','','{}');
+ PRAGMA user_version=1;`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw.Close()
+	db, err := Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	history, err := db.History(t.Context(), "p", 0, 10)
+	if err != nil || len(history) != 2 || history[0].Provider != "" || history[1].Provider != "openai" || history[1].Result.Answer != "answer" {
+		t.Fatal(history, err)
+	}
+}

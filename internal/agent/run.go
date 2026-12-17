@@ -23,6 +23,8 @@ type Model interface {
 var (
 	ErrLimit      = errors.New("agent step limit")
 	ErrPermission = errors.New("provider access denied")
+	ErrBalance    = errors.New("provider balance exhausted")
+	ErrNoSources  = errors.New("no verifiable search sources")
 	ErrQuota      = errors.New("provider rate or quota limit")
 )
 
@@ -72,6 +74,9 @@ func Execute(ctx context.Context, model Model, p domain.Product, r domain.Reques
 		}
 		for _, s := range report.Sources {
 			c.AddSource(s)
+		}
+		if len(c.Sources) == 0 {
+			return msg, ErrNoSources
 		}
 		c.Steps = append(c.Steps, fmt.Sprintf("联网检索 · %d 个来源", len(c.Sources)))
 		sources, _ := json.Marshal(c.Sources)

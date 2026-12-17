@@ -1,9 +1,12 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Sparkles, X, ArrowUp, Globe } from "lucide-react";
+import { Balance } from "./Balance";
 import { Task } from "./Task";
 import { useTasks, TaskRecord } from "./useTasks";
-import { Project, View, pages } from "./model";
+import { Project, View, pages, Provider, providerNames } from "./model";
 export function Chat({
+  provider,
+  choose,
   allowKey,
   setKey,
   accept,
@@ -17,6 +20,8 @@ export function Chat({
   close,
 }: View & {
   accept: (v: Project) => void;
+  provider: Provider;
+  choose: (p: Provider) => void;
   allowKey: boolean;
   setKey: (v: string) => void;
   on: boolean;
@@ -51,7 +56,11 @@ export function Chat({
   ) {
     const local = ["budget", "profit", "quotes"].includes(mode);
     if (busy || (!local && !ai)) return;
-    if ((await start(mode, question, stage)) && !local && question === draft)
+    if (
+      (await start(mode, question, stage, provider)) &&
+      !local &&
+      question === draft
+    )
       write("");
   }
   async function review(t: TaskRecord, apply: boolean) {
@@ -66,42 +75,56 @@ export function Chat({
           <Sparkles />
           项目助手
         </b>
+        <select
+          aria-label="模型供应商"
+          value={provider}
+          disabled={busy}
+          className="provider"
+          onChange={(e) => choose(e.target.value as Provider)}
+        >
+          <option value="deepseek">DeepSeek</option>
+          <option value="openai">OpenAI</option>
+        </select>
         <button aria-label="关闭助手" onClick={close}>
           <X />
         </button>
       </header>
+      {allowKey &&
+        (!ai ? (
+          <form
+            className="credential"
+            key={provider}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const form = e.currentTarget;
+              setKey(String(new FormData(form).get("credential")).trim());
+              form.reset();
+            }}
+          >
+            <label>
+              {providerNames[provider]} API Key
+              <input
+                type="password"
+                name="credential"
+                autoComplete="off"
+                required
+                maxLength={1024}
+                pattern="sk-.+"
+              />
+            </label>
+            <small>
+              密钥经后端转发至 {providerNames[provider]}
+              ，刷新后清除。已提交的任务会继续执行。
+            </small>
+            <button className="outline">本页启用</button>
+          </form>
+        ) : (
+          <button onClick={() => setKey("")}>
+            清除本页 {providerNames[provider]} 密钥
+          </button>
+        ))}
+      {on && ai && provider === "deepseek" && <Balance />}
       <div ref={box} className="messages">
-        {!ai && (
-          <p>
-            输入新密钥后，可使用项目问答、联网搜索和概念图生成。密钥仅在本页和执行中的任务内存中暂存。刷新后清除本页密钥，已提交的任务会继续执行。调用时经后端转发至
-            OpenAI。
-          </p>
-        )}
-        {allowKey &&
-          (!ai ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const form = e.currentTarget;
-                setKey(String(new FormData(form).get("credential")).trim());
-                form.reset();
-              }}
-            >
-              <label>
-                OpenAI API Key
-                <input
-                  type="password"
-                  name="credential"
-                  autoComplete="off"
-                  required
-                  pattern="sk-.+"
-                />
-              </label>
-              <button className="outline">本页启用</button>
-            </form>
-          ) : (
-            <button onClick={() => setKey("")}>清除本页密钥</button>
-          ))}
         {more && (
           <button disabled={busy} onClick={older}>
             加载更早的对话
@@ -112,6 +135,11 @@ export function Chat({
           const local = ["budget", "profit", "quotes"].includes(t.Mode);
           return (
             <React.Fragment key={t.ID}>
+              {t.Provider && (
+                <small className="providerTag">
+                  {providerNames[t.Provider]}
+                </small>
+              )}
               <Task
                 msg={t.Result}
                 busy={busy}
@@ -133,7 +161,9 @@ export function Chat({
                     disabled={busy || (!local && !ai)}
                     onClick={() => send(t.Mode, t.Question, t.Stage)}
                   >
-                    {local ? "重新执行" : "重新执行 · 使用 API 额度"}
+                    {local
+                      ? "重新执行"
+                      : `使用 ${providerNames[provider]} 重新执行`}
                   </button>
                 </p>
               )}
@@ -142,7 +172,9 @@ export function Chat({
                   disabled={busy || (!local && !ai)}
                   onClick={() => send(t.Mode, t.Question, t.Stage)}
                 >
-                  {local ? "按当前项目重新生成" : "重新生成 · 使用 API 额度"}
+                  {local
+                    ? "按当前项目重新生成"
+                    : `使用 ${providerNames[provider]} 重新生成`}
                 </button>
               )}
             </React.Fragment>
@@ -190,7 +222,9 @@ export function Chat({
       </div>
       <small>
         {pages[page]} ·{" "}
-        {ai ? "发送将使用项目资料和 API 额度" : "快捷测算可直接使用"}
+        {ai
+          ? `发送至 ${providerNames[provider]} · 使用 API 额度`
+          : "快捷测算可直接使用"}
       </small>
       <form
         onSubmit={(e) => {

@@ -16,12 +16,12 @@ func (db SQLite) Interrupt(ctx context.Context) error {
 	return err
 }
 
-const taskFields = "seq,id,project,revision,mode,stage,question,created,updated,state,detail,result"
+const taskFields = "seq,id,project,revision,mode,stage,question,provider,created,updated,state,detail,result"
 
 func readTask(row interface{ Scan(...any) error }) (domain.Task, error) {
 	var t domain.Task
 	var data []byte
-	if err := row.Scan(&t.Seq, &t.ID, &t.Project, &t.Revision, &t.Mode, &t.Stage, &t.Question, &t.Created, &t.Updated, &t.State, &t.Detail, &data); err != nil {
+	if err := row.Scan(&t.Seq, &t.ID, &t.Project, &t.Revision, &t.Mode, &t.Stage, &t.Question, &t.Provider, &t.Created, &t.Updated, &t.State, &t.Detail, &data); err != nil {
 		return t, err
 	}
 	err := json.Unmarshal(data, &t.Result)
@@ -61,9 +61,9 @@ func (db SQLite) BeginTask(ctx context.Context, t domain.Task) (domain.Task, err
 	if err != nil {
 		return t, err
 	}
-	err = db.QueryRowContext(ctx, `INSERT INTO tasks(id,project,revision,mode,stage,question,created,updated,state,detail,result)
- SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM projects WHERE id=? AND revision=?)
- ON CONFLICT DO NOTHING RETURNING seq`, t.ID, t.Project, t.Revision, t.Mode, t.Stage, t.Question, t.Created, t.Updated, t.State, t.Detail, data, t.Project, t.Revision).Scan(&t.Seq)
+	err = db.QueryRowContext(ctx, `INSERT INTO tasks(id,project,revision,mode,stage,question,provider,created,updated,state,detail,result)
+ SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM projects WHERE id=? AND revision=?)
+ ON CONFLICT DO NOTHING RETURNING seq`, t.ID, t.Project, t.Revision, t.Mode, t.Stage, t.Question, t.Provider, t.Created, t.Updated, t.State, t.Detail, data, t.Project, t.Revision).Scan(&t.Seq)
 	if errors.Is(err, sql.ErrNoRows) {
 		var running bool
 		if e := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM tasks WHERE project=? AND state='running')", t.Project).Scan(&running); e != nil {

@@ -32,7 +32,7 @@ func TestTaskAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(ws, ai.Client{}, tasks, t.TempDir())
+	h := New(ws, ai.Providers{}, tasks, t.TempDir())
 	base := "/api/projects/" + p.ID
 	request := func(method, path, data string, code int) []byte {
 		t.Helper()

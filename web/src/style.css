@@ -664,3 +664,22 @@ aside textarea {
 .task details small {
   padding: 5px 0;
 }
+
+aside .provider {
+  width: auto;
+  margin-left: auto;
+  padding: 5px 8px;
+  font-size: 13px;
+}
+aside .credential {
+  display: grid;
+  gap: 8px;
+}
+.credential button {
+  justify-self: end;
+}
+.providerTag {
+  display: block;
+  margin: 16px 0 0;
+  text-align: right;
+}

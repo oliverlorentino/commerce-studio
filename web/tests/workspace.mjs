@@ -13,7 +13,13 @@ test("isolated project workflow", { timeout: 60000 }, async (t) => {
   await symlink(resolve(process.env.STUDIO_WEB || "."), join(cwd, "web"));
   const server = spawn(resolve("../studio"), [], {
     cwd,
-    env: { ...process.env, STUDIO_ADDR: "127.0.0.1:0", OPENAI_API_KEY: "" },
+    env: {
+      ...process.env,
+      STUDIO_ADDR: "127.0.0.1:0",
+      OPENAI_API_KEY: "",
+      DEEPSEEK_API_KEY: "",
+      STUDIO_AI_PROVIDER: "",
+    },
   });
   const stopped = once(server, "exit");
   t.after(async () => {
@@ -48,6 +54,27 @@ test("isolated project workflow", { timeout: 60000 }, async (t) => {
   };
   await page.goto("http://" + addr);
   await open();
+  const picker = page.getByLabel("模型供应商");
+  assert.equal(await picker.inputValue(), "deepseek");
+  await page.getByLabel("DeepSeek API Key").fill("sk-fixture");
+  await click("本页启用");
+  let balanceRequest;
+  await page.route("**/api/providers/deepseek/balance", async (route) => {
+    balanceRequest = route.request().postDataJSON();
+    await route.fulfill({
+      json: {
+        is_available: true,
+        balance_infos: [{ currency: "CNY", total_balance: "5.00" }],
+      },
+    });
+  });
+  await click("查询余额");
+  await page.getByText("可用 · CNY 5.00").waitFor();
+  assert.deepEqual(balanceRequest, { Credential: "sk-fixture" });
+  await picker.selectOption("openai");
+  await page.getByLabel("OpenAI API Key").waitFor();
+  await picker.selectOption("deepseek");
+  await click("清除本页 DeepSeek 密钥");
   await click("按预算拟案");
   await page.getByText("待确认的新增内容").waitFor();
   await page.reload();

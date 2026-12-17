@@ -73,7 +73,7 @@ func TestSearchBoundaryAndToolSchema(t *testing.T) {
 		if !web && !strings.Contains(prompt, "private supplier") {
 			t.Fatal("missing local context")
 		}
-		return Turn{Text: "ok"}
+		return Turn{Text: "ok", Sources: []string{"https://example.com/item"}}
 	})
 	if _, err := Run(t.Context(), fn, p, "find similar", "overview", "search"); err != nil {
 		t.Fatal(err)

@@ -20,13 +20,25 @@ func migrate(db *sql.DB) error {
 	if err = tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version > 1 {
+	if version > 2 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
-	if version == 1 {
-		return tx.Commit()
+	if version == 0 {
+		if err = migrateHistory(tx); err != nil {
+			return err
+		}
 	}
-	_, err = tx.Exec(`CREATE TABLE tasks(
+	if version < 2 {
+		if _, err = tx.Exec(`ALTER TABLE tasks ADD COLUMN provider TEXT NOT NULL DEFAULT '';
+ UPDATE tasks SET provider='openai' WHERE mode IN ('chat','search');
+ PRAGMA user_version=2;`); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+func migrateHistory(tx *sql.Tx) error {
+	_, err := tx.Exec(`CREATE TABLE tasks(
  seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, project TEXT NOT NULL REFERENCES projects(id),
  revision INTEGER NOT NULL, mode TEXT NOT NULL, stage TEXT NOT NULL, question TEXT NOT NULL,
  created INTEGER NOT NULL, updated INTEGER NOT NULL, state TEXT NOT NULL, detail TEXT NOT NULL, result BLOB NOT NULL);
@@ -90,5 +102,5 @@ func migrate(db *sql.DB) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }

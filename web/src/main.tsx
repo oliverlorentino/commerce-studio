@@ -1,5 +1,5 @@
 import { Chat } from "./Chat";
-import { configureKey } from "./model";
+import { configureKey, Provider, providerNames } from "./model";
 import React, { useEffect, useState, useRef, lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -38,10 +38,15 @@ const Samples = lazy(() => import("./Samples"));
 const screens = [Overview, Research, Plans, Supply, Studio, Samples];
 interface Index {
   projects: Summary[];
-  ai: boolean;
+  defaultProvider: Provider;
+  providers: Record<Provider, boolean>;
 }
 function App() {
-  const [index, setIndex] = useState<Index>({ projects: [], ai: false });
+  const [index, setIndex] = useState<Index>({
+    projects: [],
+    defaultProvider: "deepseek",
+    providers: { deepseek: false, openai: false },
+  });
   const [project, select] = useState<Project>();
   const [page, setPage] = useState(0);
   const [archived, archive] = useState(false);
@@ -49,7 +54,13 @@ function App() {
   const [query, search] = useState("");
   const [hideNav, collapse] = useState(false);
   const [modal, edit] = useState<"create" | "edit">();
-  const [sessionKey, enable] = useState(false);
+  const [override, choose] = useState<Provider>();
+  const [sessionKeys, enable] = useState<Record<Provider, boolean>>({
+    deepseek: false,
+    openai: false,
+  });
+  const provider = override ?? index.defaultProvider;
+  const ai = index.providers[provider] || sessionKeys[provider];
   const [chat, openChat] = useState(false);
   const [draft, write] = useState("");
   const [error, fail] = useState("");
@@ -136,7 +147,8 @@ function App() {
       write(q);
       openChat(true);
     },
-    ai: index.ai || sessionKey,
+    ai,
+    imageAI: index.providers.openai || sessionKeys.openai,
   };
   const Screen = screens[page];
   return (
@@ -185,7 +197,7 @@ function App() {
           <div>
             个人工作区
             <small>
-              {index.ai || sessionKey ? "已配置 OpenAI" : "手动模式"}
+              {ai ? providerNames[provider] + " · 已配置" : "手动模式"}
             </small>
           </div>
         </footer>
@@ -341,10 +353,12 @@ function App() {
             );
             reload().catch(() => fail("项目已保存，请刷新列表。"));
           }}
-          allowKey={!index.ai}
+          provider={provider}
+          choose={choose}
+          allowKey={!index.providers[provider]}
           setKey={(value) => {
-            configureKey(value);
-            enable(Boolean(value));
+            configureKey(provider, value);
+            enable((old) => ({ ...old, [provider]: Boolean(value) }));
           }}
           on={chat}
           page={page}

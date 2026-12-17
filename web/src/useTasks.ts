@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { api, Message, Project } from "./model";
+import { api, Message, Project, Provider } from "./model";
 
 export interface TaskRecord {
   ID: string;
   Revision: number;
   Seq: number;
   Mode: string;
+  Provider: Provider | "";
   Stage: string;
   Question: string;
   State:
@@ -103,13 +104,19 @@ export function useTasks(
       setWorking(false);
     }
   }
-  async function start(Mode: string, Question: string, Stage: string) {
+  async function start(
+    Mode: string,
+    Question: string,
+    Stage: string,
+    provider: Provider,
+  ) {
     if (running || !Question.trim()) return false;
     return action(async () => {
       const ID = crypto.randomUUID().replaceAll("-", "");
       const body = {
         ID,
         Mode,
+        Provider: Mode === "chat" || Mode === "search" ? provider : undefined,
         Question: Question.trim(),
         Stage,
         Revision: project.Revision,

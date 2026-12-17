@@ -5,7 +5,7 @@ import { Field } from "./ui";
 import Viewer from "./Viewer";
 import { source, compose, exportModel, dispose, modelUrl } from "./geometry";
 import { download } from "./download";
-export default function Studio({ project, p, save, ai }: View) {
+export default function Studio({ project, p, save, imageAI }: View) {
   const plan = p.Plans[p.Choice];
   const [version, select] = useState(p.Designs.length - 1);
   const [d, set] = useState<Design>(
@@ -227,7 +227,7 @@ export default function Studio({ project, p, save, ai }: View) {
             value={d.Note}
             set={(Note) => set({ ...d, Note })}
           />
-          {ai && (
+          {imageAI && (
             <button
               type="button"
               disabled={busy}
@@ -245,7 +245,7 @@ export default function Studio({ project, p, save, ai }: View) {
                 })
               }
             >
-              生成概念图 · 使用 API 额度
+              生成概念图 · 使用 OpenAI 额度
             </button>
           )}
           {error && <small role="alert">{error}</small>}

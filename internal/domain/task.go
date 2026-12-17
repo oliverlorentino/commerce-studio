@@ -26,8 +26,8 @@ const (
 )
 
 type Request struct {
-	ID, Mode, Stage, Question string
-	Revision                  int64
+	ID, Mode, Stage, Question, Provider string
+	Revision                            int64
 }
 
 func (r Request) Local() bool {
