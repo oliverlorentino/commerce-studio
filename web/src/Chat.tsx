@@ -1,14 +1,14 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Sparkles, X, ArrowUp, Globe } from "lucide-react";
 import { Task } from "./Task";
-import { Message, View, api, pages } from "./model";
+import { useTasks, TaskRecord } from "./useTasks";
+import { Project, View, pages } from "./model";
 export function Chat({
   allowKey,
   setKey,
-  p,
+  accept,
   project,
   go,
-  save,
   ai,
   on,
   page,
@@ -16,6 +16,7 @@ export function Chat({
   write,
   close,
 }: View & {
+  accept: (v: Project) => void;
   allowKey: boolean;
   setKey: (v: string) => void;
   on: boolean;
@@ -24,80 +25,39 @@ export function Chat({
   write: (q: string) => void;
   close: () => void;
 }) {
-  const [busy, setBusy] = useState(false);
   const [web, toggle] = useState(false);
-  const [error, fail] = useState("");
   const box = useRef<HTMLDivElement>(null);
-  const run = useRef<AbortController | null>(null);
-  useEffect(() => () => run.current?.abort(), []);
-  const current = useRef({ p, save });
-  current.current = { p, save };
+  const {
+    rows,
+    more,
+    older,
+    busy,
+    working,
+    error,
+    offline,
+    start,
+    decide,
+    cancel,
+    retryConnection,
+  } = useTasks(project, on, accept);
+  const latest = rows.at(-1);
   useEffect(() => {
     if (box.current) box.current.scrollTop = box.current.scrollHeight;
-  }, [on, p.Messages, busy, error]);
-  async function send(mode = web ? "search" : "chat", question = draft) {
-    const local = mode === "profit" || mode === "quotes" || mode === "budget";
-    if ((!local && !ai) || !question.trim() || busy || run.current) return;
-    const controller = new AbortController();
-    run.current = controller;
-    setBusy(true);
-    fail("");
-    try {
-      const result = await api<Message>(
-        "projects/" + project.ID + "/assistant",
-        { Question: question.trim(), Stage: pages[page], Mode: mode },
-        "POST",
-        controller.signal,
-      );
-      const latest = current.current;
-      if (controller.signal.aborted) return;
-      if (latest.p !== p) {
-        fail("执行期间项目有更新，请根据新资料重新运行。");
-        return;
-      }
-      if (await latest.save({ Messages: [...p.Messages, result] })) {
-        if (!local) write("");
-      } else fail("执行记录未保存，请检查项目版本。");
-    } catch (e) {
-      fail(controller.signal.aborted ? "已停止任务。" : String(e));
-    } finally {
-      setBusy(false);
-      run.current = null;
-    }
+  }, [on, latest?.ID, latest?.State, latest?.Detail, error]);
+  async function send(
+    mode = web ? "search" : "chat",
+    question = draft,
+    stage = pages[page],
+  ) {
+    const local = ["budget", "profit", "quotes"].includes(mode);
+    if (busy || (!local && !ai)) return;
+    if ((await start(mode, question, stage)) && !local && question === draft)
+      write("");
   }
-  async function decide(index: number, apply: boolean) {
-    const msg = p.Messages[index];
-    const draft = msg.Draft;
-    if (!draft || busy || msg.Decision !== "pending") return;
-    const Messages = p.Messages.map((m, i) =>
-      i === index ? { ...m, Decision: apply ? "approved" : "rejected" } : m,
-    );
-    if (!apply) {
-      await save({ Messages });
-      return;
-    }
-    const added = draft.Evidence ?? [];
-    const plans = draft.Plans ?? [];
-    if (
-      added.some((v) =>
-        p.Evidence.some((x) => x.Source === v.Source && x.SKU === v.SKU),
-      ) ||
-      plans.some((v) => p.Plans.some((x) => x.Name.trim() === v.Name.trim()))
-    ) {
-      fail("已有相同竞品或同名方案，请放弃此草稿后重新生成。");
-      return;
-    }
-    setBusy(true);
-    fail("");
-    const ok = await save({
-      Messages,
-      Evidence: [...p.Evidence, ...added],
-      Plans: [...p.Plans, ...plans],
-      Designs: draft.Design ? [...p.Designs, draft.Design] : p.Designs,
-    });
-    if (ok) go(draft.Design ? 4 : plans.length ? 2 : 1);
-    else fail("保存失败，请刷新并核对当前版本。");
-    setBusy(false);
+  async function review(t: TaskRecord, apply: boolean) {
+    const draft = t.Result.Draft;
+    if ((await decide(t, apply)) && apply && draft)
+      go(draft.Design ? 4 : draft.Plans?.length ? 2 : 1);
   }
   return (
     <aside hidden={!on}>
@@ -113,7 +73,7 @@ export function Chat({
       <div ref={box} className="messages">
         {!ai && (
           <p>
-            输入新密钥后，可使用项目问答、联网搜索和概念图生成。密钥仅在此页内存中暂存，刷新后清除。调用时经后端转发至
+            输入新密钥后，可使用项目问答、联网搜索和概念图生成。密钥仅在本页和执行中的任务内存中暂存。刷新后清除本页密钥，已提交的任务会继续执行。调用时经后端转发至
             OpenAI。
           </p>
         )}
@@ -142,20 +102,56 @@ export function Chat({
           ) : (
             <button onClick={() => setKey("")}>清除本页密钥</button>
           ))}
-        {p.Messages.map((m, i) => (
-          <Task
-            msg={m}
-            key={i}
-            busy={busy}
-            decide={(accept) => decide(i, accept)}
-          />
-        ))}
-        {busy && (
-          <p>
-            正在处理项目资料…
-            {run.current && (
-              <button onClick={() => run.current?.abort()}>停止任务</button>
-            )}
+        {more && (
+          <button disabled={busy} onClick={older}>
+            加载更早的对话
+          </button>
+        )}
+        {rows.map((t) => {
+          const stale = t.Revision !== project.Revision;
+          const local = ["budget", "profit", "quotes"].includes(t.Mode);
+          return (
+            <React.Fragment key={t.ID}>
+              <Task
+                msg={t.Result}
+                busy={busy}
+                stale={stale}
+                decide={(apply) => review(t, apply)}
+              />
+              {t.State === "running" && (
+                <p role="status">
+                  {t.Detail || "正在处理项目资料…"}
+                  <button disabled={working} onClick={cancel}>
+                    停止任务
+                  </button>
+                </p>
+              )}
+              {["failed", "cancelled", "interrupted"].includes(t.State) && (
+                <p>
+                  {t.Detail}
+                  <button
+                    disabled={busy || (!local && !ai)}
+                    onClick={() => send(t.Mode, t.Question, t.Stage)}
+                  >
+                    {local ? "重新执行" : "重新执行 · 使用 API 额度"}
+                  </button>
+                </p>
+              )}
+              {t.State === "pending" && stale && t.Mode !== "legacy" && (
+                <button
+                  disabled={busy || (!local && !ai)}
+                  onClick={() => send(t.Mode, t.Question, t.Stage)}
+                >
+                  {local ? "按当前项目重新生成" : "重新生成 · 使用 API 额度"}
+                </button>
+              )}
+            </React.Fragment>
+          );
+        })}
+        {offline && (
+          <p role="status">
+            暂时无法同步，正在重连。
+            <button onClick={retryConnection}>立即重试</button>
           </p>
         )}
         {error && <p role="alert">{error}</p>}

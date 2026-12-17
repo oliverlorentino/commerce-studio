@@ -4,10 +4,12 @@ export function Task({
   msg,
   decide,
   busy,
+  stale,
 }: {
   msg: Message;
   decide: (apply: boolean) => void;
   busy: boolean;
+  stale: boolean;
 }) {
   const draft = msg.Draft;
   return (
@@ -67,6 +69,9 @@ export function Task({
               <p>{draft.Design.Note}</p>
             </div>
           )}
+          {stale && (
+            <p>草稿依据的项目版本已过期或未知，请核对最新资料后重新生成。</p>
+          )}
           <header>
             <button
               className="outline"
@@ -77,7 +82,7 @@ export function Task({
             </button>
             <button
               className="primary"
-              disabled={busy}
+              disabled={busy || stale}
               onClick={() => decide(true)}
             >
               确认写入项目

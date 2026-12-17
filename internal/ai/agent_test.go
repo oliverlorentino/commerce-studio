@@ -18,10 +18,8 @@ func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f
 
 // Test the wire format and the loop together without charging a real account.
 func TestResponsesToolLoop(t *testing.T) {
-	previous := http.DefaultTransport
-	t.Cleanup(func() { http.DefaultTransport = previous })
 	requests := 0
-	http.DefaultTransport = roundTrip(func(r *http.Request) (*http.Response, error) {
+	transport := roundTrip(func(r *http.Request) (*http.Response, error) {
 		requests++
 		var body struct {
 			Input []map[string]string
@@ -57,8 +55,25 @@ func TestResponsesToolLoop(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"status":"completed","output":` + output + `}`))}, nil
 	})
-	msg, err := agent.Run(context.Background(), Client{Key: "test"}, domain.Product{Choice: -1, Selected: -1}, "调研", "市场", "search")
+	msg, err := agent.Run(context.Background(), Client{Key: "test", Transport: transport}, domain.Product{Choice: -1, Selected: -1}, "调研", "市场", "search")
 	if err != nil || requests != 3 || msg.Draft == nil || msg.Draft.Evidence[0].Price != 900 {
 		t.Fatal(err, msg)
+	}
+}
+
+func TestProviderFailureDoesNotReplayOrLeak(t *testing.T) {
+	for _, v := range []struct {
+		status int
+		want   error
+	}{{401, agent.ErrPermission}, {429, agent.ErrQuota}, {502, ErrUnavailable}} {
+		calls := 0
+		c := Client{Key: "test", Transport: roundTrip(func(*http.Request) (*http.Response, error) {
+			calls++
+			return &http.Response{StatusCode: v.status, Body: io.NopCloser(strings.NewReader("sensitive provider details"))}, nil
+		})}
+		_, err := c.Next(t.Context(), "test", nil, false)
+		if err != v.want || calls != 1 {
+			t.Fatal(err, calls)
+		}
 	}
 }

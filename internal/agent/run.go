@@ -20,10 +20,27 @@ type Model interface {
 	Next(context.Context, string, []Call, bool) (Turn, error)
 }
 
-var ErrLimit = errors.New("agent step limit")
+var (
+	ErrLimit      = errors.New("agent step limit")
+	ErrPermission = errors.New("provider access denied")
+	ErrQuota      = errors.New("provider rate or quota limit")
+)
 
 func Run(ctx context.Context, model Model, p domain.Product, question, stage, mode string) (domain.Message, error) {
+	return Execute(ctx, model, p, domain.Request{Question: question, Stage: stage, Mode: mode}, nil, func(string, []string) error { return nil })
+}
+
+type Progress func(string, []string) error
+
+func Execute(ctx context.Context, model Model, p domain.Product, r domain.Request, recent []domain.Message, progress Progress) (domain.Message, error) {
+	question, stage, mode := r.Question, r.Stage, r.Mode
 	msg := domain.Message{Question: question}
+	if len(question) > 8000 || strings.TrimSpace(question) == "" {
+		return msg, domain.ErrInvalid
+	}
+	if err := ctx.Err(); err != nil {
+		return msg, err
+	}
 	c := Change{Product: p}
 	// These shortcuts execute the same deterministic tools without a provider.
 	if mode == "budget" {
@@ -38,18 +55,20 @@ func Run(ctx context.Context, model Model, p domain.Product, question, stage, mo
 		msg.Steps = c.Steps
 		return msg, nil
 	}
-	if len(p.Messages) > 4 {
-		p.Messages = p.Messages[len(p.Messages)-4:]
+	prompt, err := promptFor(p, recent, question, stage)
+	if err != nil {
+		return msg, err
 	}
-	data, err := json.Marshal(p)
-	if err != nil || len(data) > 90000 || len(question) > 8000 || strings.TrimSpace(question) == "" {
-		return msg, domain.ErrInvalid
-	}
-	prompt := fmt.Sprintf("项目资料（金额为美分，费率为基点，索引从 0 开始）%s\n当前页 %s\n用户请求 %s", data, stage, question)
 	if mode == "search" {
-		report, err := model.Next(ctx, prompt, nil, true)
+		if err := progress("正在检索公开资料", nil); err != nil {
+			return msg, err
+		}
+		report, err := model.Next(ctx, searchPrompt(p, question), nil, true)
 		if err != nil {
 			return msg, err
+		}
+		if len(report.Text) > 32000 {
+			return msg, ErrLimit
 		}
 		for _, s := range report.Sources {
 			c.AddSource(s)
@@ -63,9 +82,15 @@ func Run(ctx context.Context, model Model, p domain.Product, question, stage, mo
 		if err := ctx.Err(); err != nil {
 			return msg, err
 		}
+		if err := progress(fmt.Sprintf("正在分析 · 第 %d 轮", round+1), c.Steps); err != nil {
+			return msg, err
+		}
 		turn, err := model.Next(ctx, prompt, history, false)
 		if err != nil {
 			return msg, err
+		}
+		if len(turn.Text) > 32000 {
+			return msg, ErrLimit
 		}
 		if len(turn.Calls) == 0 {
 			if strings.TrimSpace(turn.Text) == "" {
@@ -75,7 +100,7 @@ func Run(ctx context.Context, model Model, p domain.Product, question, stage, mo
 			break
 		}
 		for _, call := range turn.Calls {
-			if len(history) >= 12 {
+			if len(history) >= 12 || len(call.Arguments) > 12000 {
 				return msg, ErrLimit
 			}
 			output, err := c.Execute(call.Name, call.Arguments)

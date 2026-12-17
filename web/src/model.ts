@@ -85,7 +85,6 @@ export interface Product {
   Costs: Costs;
   Designs: Design[];
   Reviews: { Design: string; Status: string; Comment: string }[];
-  Messages: Message[];
   Archived: boolean;
 }
 export interface Project {
@@ -116,7 +115,6 @@ export function blank(): Product {
     Selected: -1,
     Designs: [],
     Reviews: [],
-    Messages: [],
     Archived: false,
     Costs: {
       Sale: 0,
@@ -163,7 +161,11 @@ export async function api<T>(
     body: file
       ? data
       : JSON.stringify(
-          path.endsWith("/assistant") && sessionKey
+          (path.endsWith("/assistant") ||
+            (path.endsWith("/tasks") &&
+              method === "POST" &&
+              ["chat", "search"].includes((data as { Mode: string }).Mode))) &&
+            sessionKey
             ? { ...(data as object), Credential: sessionKey }
             : data,
         ),
@@ -182,7 +184,6 @@ export function normalize(row: Project) {
     "Quotes",
     "Designs",
     "Reviews",
-    "Messages",
   ] as const)
     p[k] ??= [];
   return row;

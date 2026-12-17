@@ -333,6 +333,14 @@ function App() {
         <Chat
           key={view.project.ID}
           {...view}
+          accept={(next) => {
+            select((old) =>
+              old?.ID === next.ID && next.Revision > old.Revision
+                ? normalize(next)
+                : old,
+            );
+            reload().catch(() => fail("项目已保存，请刷新列表。"));
+          }}
           allowKey={!index.ai}
           setKey={(value) => {
             configureKey(value);

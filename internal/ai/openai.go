@@ -9,11 +9,16 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	"github.com/oliverlorentino/commerce-studio/internal/agent"
 )
 
 var ErrUnavailable = errors.New("AI unavailable")
 
-type Client struct{ Key string }
+type Client struct {
+	Key       string
+	Transport http.RoundTripper
+}
 
 func (c Client) post(ctx context.Context, path string, body, result any) error {
 	if c.Key == "" {
@@ -29,16 +34,30 @@ func (c Client) post(ctx context.Context, path string, body, result any) error {
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Key)
 	req.Header.Set("Content-Type", "application/json")
-	client := http.Client{Timeout: 120 * time.Second}
+	client := http.Client{Timeout: 120 * time.Second, Transport: c.Transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
 	if err != nil {
 		return ErrUnavailable
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case 401, 403:
+		return agent.ErrPermission
+	case 429:
+		return agent.ErrQuota
+	default:
 		return ErrUnavailable
 	}
-	return json.NewDecoder(io.LimitReader(resp.Body, 24<<20)).Decode(result)
+	limit := int64(2 << 20)
+	if path == "images/generations" {
+		limit = 24 << 20
+	}
+	data, err = io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil || int64(len(data)) > limit || json.Unmarshal(data, result) != nil {
+		return ErrUnavailable
+	}
+	return nil
 }
 
 func (c Client) Image(ctx context.Context, prompt string) ([]byte, error) {

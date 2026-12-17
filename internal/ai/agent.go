@@ -2,6 +2,7 @@ package ai
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/oliverlorentino/commerce-studio/internal/agent"
@@ -18,6 +19,7 @@ func definitions() []any {
 			props[field] = map[string]string{"type": kind}
 			required = append(required, field)
 		}
+		slices.Sort(required)
 		schema := map[string]any{"type": "object", "properties": props, "required": required, "additionalProperties": false}
 		tools = append(tools, map[string]any{"type": "function", "name": t.Name, "description": t.Description, "strict": true, "parameters": schema})
 	}
@@ -58,8 +60,13 @@ func (c Client) Next(ctx context.Context, prompt string, history []agent.Call, s
 		return turn, ErrUnavailable
 	}
 	var sources []string
+	seen := map[string]bool{}
 	for _, item := range response.Output {
 		if item.Type == "function_call" {
+			if search || item.CallID == "" || seen[item.CallID] {
+				return agent.Turn{}, ErrUnavailable
+			}
+			seen[item.CallID] = true
 			turn.Calls = append(turn.Calls, agent.Call{ID: item.CallID, Name: item.Name, Arguments: item.Arguments})
 		}
 		for _, part := range item.Content {

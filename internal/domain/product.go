@@ -9,6 +9,7 @@ import (
 
 var ErrInvalid = errors.New("invalid product")
 var ErrConflict = errors.New("revision conflict")
+var lettering = regexp.MustCompile("^[A-Za-z0-9 ]{0,16}$")
 var ID = regexp.MustCompile("^[0-9a-f]{32}$")
 
 type Evidence struct {
@@ -56,7 +57,6 @@ type Product struct {
 	Costs                               Costs
 	Designs                             []Design
 	Reviews                             []Review
-	Messages                            []Message
 	Archived                            bool
 }
 
@@ -89,7 +89,7 @@ func (p Product) Validate() error {
 		return ErrInvalid
 	}
 	for _, e := range p.Evidence {
-		if e.Name == "" || e.Source == "" || !money(e.Price) {
+		if strings.TrimSpace(e.Name) == "" || strings.TrimSpace(e.Source) == "" || !money(e.Price) {
 			return ErrInvalid
 		}
 	}
@@ -99,12 +99,12 @@ func (p Product) Validate() error {
 		}
 	}
 	for _, q := range p.Quotes {
-		if q.Supplier == "" || !money(q.Price) || q.MOQ < 0 || q.Days < 0 {
+		if strings.TrimSpace(q.Supplier) == "" || q.Days > 1000000 || q.MOQ > 1000000000 || !money(q.Price) || q.MOQ < 0 || q.Days < 0 {
 			return ErrInvalid
 		}
 	}
 	for _, d := range p.Designs {
-		if d.Name == "" || !height(d.Height) || d.Base < 0 || d.Base > 500 || math.IsNaN(d.Base) {
+		if strings.TrimSpace(d.Name) == "" || !lettering.MatchString(d.Label) || !height(d.Height) || d.Base < 0 || d.Base > 500 || math.IsNaN(d.Base) {
 			return ErrInvalid
 		}
 		for _, asset := range []string{d.Model, d.Image} {

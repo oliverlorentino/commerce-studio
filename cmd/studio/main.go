@@ -1,9 +1,15 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/oliverlorentino/commerce-studio/internal/ai"
@@ -13,22 +19,63 @@ import (
 )
 
 func main() {
-	if err := os.MkdirAll("data", 0700); err != nil {
+	if err := run(); err != nil {
 		log.Fatal(err)
+	}
+}
+func run() error {
+	if err := os.MkdirAll("data", 0700); err != nil {
+		return err
+	}
+	lock, err := os.OpenFile("data/studio.lock", os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		return fmt.Errorf("workspace already in use: %w", err)
 	}
 	db, err := storage.Open("data/studio.db")
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 	defer db.Close()
 	if err := examples(application.Workspace{Store: db}); err != nil {
-		log.Fatal(err)
+		return err
 	}
 	address := os.Getenv("STUDIO_ADDR")
 	if address == "" {
 		address = "127.0.0.1:3000"
 	}
-	handler := transport.New(application.Workspace{Store: db}, ai.Client{Key: os.Getenv("OPENAI_API_KEY")}, "web/dist")
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	tasks, err := application.NewTasks(ctx, db, 2)
+	if err != nil {
+		return err
+	}
+	defer tasks.Close()
+	handler := transport.New(application.Workspace{Store: db}, ai.Client{Key: os.Getenv("OPENAI_API_KEY")}, tasks, "web/dist")
 	server := http.Server{Addr: address, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 60 * time.Second, WriteTimeout: 150 * time.Second, IdleTimeout: 90 * time.Second}
-	log.Fatal(server.ListenAndServe())
+	listener, err := net.Listen("tcp", address)
+	if err != nil {
+		return err
+	}
+	log.Printf("listening on %s", listener.Addr())
+	stopped := make(chan error, 1)
+	go func() { stopped <- server.Serve(listener) }()
+	select {
+	case err := <-stopped:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	case <-ctx.Done():
+		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := server.Shutdown(shutdown); err != nil {
+			server.Close()
+			return err
+		}
+		return nil
+	}
 }

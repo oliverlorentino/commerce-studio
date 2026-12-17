@@ -29,22 +29,22 @@ export function Supply({ p, save, ask }: View) {
   const plan = p.Plans[p.Choice];
   const version = p.Designs.length ? "V" + p.Designs.length : "初询";
   useEffect(() => {
-    let alive = true;
+    const ctl = new AbortController();
     result(undefined);
     warn("");
     const timer = setTimeout(
       () =>
-        api<Result>("profit", c)
+        api<Result>("profit", c, "POST", ctl.signal)
           .then((v) => {
-            if (alive) result(v);
+            if (!ctl.signal.aborted) result(v);
           })
           .catch((e) => {
-            if (alive) warn(String(e));
+            if (!ctl.signal.aborted) warn(String(e));
           }),
       150,
     );
     return () => {
-      alive = false;
+      ctl.abort();
       clearTimeout(timer);
     };
   }, [c]);
@@ -152,7 +152,7 @@ export function Supply({ p, save, ask }: View) {
           });
         }}
       >
-        <div className="numbers" key={p.Selected}>
+        <div className="numbers" key={p.Selected + ":" + p.Costs.Production}>
           {(Object.keys(fields) as (keyof Costs)[]).map((key) => (
             <label key={key}>
               {fields[key]}
