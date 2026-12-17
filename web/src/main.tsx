@@ -317,7 +317,13 @@ function App() {
                 ))}
               </div>
               <Suspense fallback={<p>加载设计工具…</p>}>
-                <Screen key={view.project.ID} {...view} />
+                <Screen
+                  key={
+                    view.project.ID +
+                    (page === 4 ? ":" + view.p.Designs.length : "")
+                  }
+                  {...view}
+                />
               </Suspense>
             </>
           )}

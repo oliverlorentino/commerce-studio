@@ -622,3 +622,45 @@ aside textarea {
     display: flex;
   }
 }
+.shortcuts {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 12px 0;
+}
+.shortcuts button {
+  font-size: 12px;
+  border-radius: 16px;
+  border: 1px solid #dcdfdc;
+  padding: 5px 9px;
+}
+.messages {
+  padding-bottom: 10px;
+}
+.trace {
+  color: var(--accent);
+  padding: 3px 0;
+}
+.proposal {
+  border: 1px solid #d7e5df;
+  border-radius: 12px;
+  background: #f6faf8;
+  padding: 12px;
+  margin: 12px 0;
+  font-size: 13px;
+}
+.proposal > div {
+  margin: 12px 0;
+  border-top: 1px solid #d7e5df;
+  padding-top: 10px;
+}
+.proposal p {
+  margin: 5px 0;
+}
+.task details {
+  font-size: 12px;
+  cursor: pointer;
+}
+.task details small {
+  padding: 5px 0;
+}

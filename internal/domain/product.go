@@ -33,7 +33,18 @@ type Design struct {
 
 type Review struct{ Design, Status, Comment string }
 
-type Message struct{ Question, Answer string }
+type Message struct {
+	Question, Answer string
+	Steps            []string
+	Sources          []string
+	Draft            *Proposal
+	Decision         string
+}
+type Proposal struct {
+	Evidence []Evidence
+	Plans    []Plan
+	Design   *Design
+}
 
 type Product struct {
 	Name, Market, Idea, Channel, Sample string

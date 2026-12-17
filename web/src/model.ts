@@ -63,6 +63,14 @@ export interface Costs {
   Rate: number;
   Target: number;
 }
+export interface Message {
+  Question: string;
+  Answer: string;
+  Steps?: string[];
+  Sources?: string[];
+  Decision?: string;
+  Draft?: { Evidence: Evidence[]; Plans: Plan[]; Design?: Design };
+}
 export interface Product {
   Name: string;
   Market: string;
@@ -77,7 +85,7 @@ export interface Product {
   Costs: Costs;
   Designs: Design[];
   Reviews: { Design: string; Status: string; Comment: string }[];
-  Messages: { Question: string; Answer: string }[];
+  Messages: Message[];
   Archived: boolean;
 }
 export interface Project {
@@ -137,10 +145,12 @@ export async function api<T>(
   path: string,
   data?: unknown,
   method = data === undefined ? "GET" : "POST",
+  signal?: AbortSignal,
 ): Promise<T> {
   const file = data instanceof File;
   const r = await fetch("/api/" + path, {
     method,
+    signal,
     headers: {
       "X-Studio": "1",
       "Content-Type":

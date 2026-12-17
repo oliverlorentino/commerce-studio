@@ -1,9 +1,14 @@
 package transport
 
 import (
-	"encoding/json"
+	"context"
+	"errors"
 	"net/http"
 	"strings"
+	"time"
+
+	"github.com/oliverlorentino/commerce-studio/internal/agent"
+	"github.com/oliverlorentino/commerce-studio/internal/domain"
 )
 
 func (a API) assistant(w http.ResponseWriter, r *http.Request) {
@@ -15,7 +20,7 @@ func (a API) assistant(w http.ResponseWriter, r *http.Request) {
 	if client.Key == "" {
 		client.Key = strings.TrimSpace(input.Credential)
 	}
-	if client.Key == "" {
+	if client.Key == "" && input.Mode != "profit" && input.Mode != "quotes" && input.Mode != "budget" {
 		http.Error(w, "云端尚未配置 OPENAI_API_KEY", 503)
 		return
 	}
@@ -41,18 +46,17 @@ func (a API) assistant(w http.ResponseWriter, r *http.Request) {
 		a.storeAsset(w, r, "image/png", data)
 		return
 	}
-	if len(v.Messages) > 4 {
-		v.Messages = v.Messages[len(v.Messages)-4:]
+	ctx, cancel := context.WithTimeout(r.Context(), 115*time.Second)
+	defer cancel()
+	msg, err := agent.Run(ctx, client, v, input.Question, input.Stage, input.Mode)
+	switch {
+	case errors.Is(err, agent.ErrLimit):
+		http.Error(w, "已达执行上限，请缩小任务范围。", 422)
+	case errors.Is(err, domain.ErrInvalid):
+		http.Error(w, "请求为空或超出项目上下文限制", 422)
+	case err != nil:
+		http.Error(w, "任务失败，请检查密钥、网络、模型权限或额度后重试。", 502)
+	default:
+		respond(w, msg, nil)
 	}
-	data, _ := json.Marshal(v)
-	if len(data) > 90000 {
-		http.Error(w, "项目资料超过助手上下文限制", 413)
-		return
-	}
-	answer, err := client.Ask(r.Context(), "项目资料（金额为美分，费率为基点）"+string(data)+"\n当前页 "+input.Stage+"\n问题 "+input.Question, input.Mode == "search")
-	if err != nil {
-		http.Error(w, "助手连接失败，请检查凭据、模型权限或额度", 502)
-		return
-	}
-	respond(w, answer, nil)
 }
