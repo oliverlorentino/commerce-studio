@@ -1,11 +1,22 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useEffect, useRef } from "react";
 import { Sparkles, X, ArrowUp, Globe } from "lucide-react";
 import { Balance } from "./Balance";
 import { Task } from "./Task";
 import { useTasks, TaskRecord } from "./useTasks";
-import { Project, View, pages, Provider, providerNames } from "./model";
+import {
+  Project,
+  View,
+  pages,
+  Provider,
+  providerNames,
+  Preview,
+  isStarting,
+} from "./model";
 export function Chat({
   provider,
+  web,
+  toggle,
+  showPreview,
   choose,
   allowKey,
   setKey,
@@ -21,6 +32,9 @@ export function Chat({
 }: View & {
   accept: (v: Project) => void;
   provider: Provider;
+  web: boolean;
+  toggle: (value: boolean) => void;
+  showPreview: (v: Preview | undefined) => void;
   choose: (p: Provider) => void;
   allowKey: boolean;
   setKey: (v: string) => void;
@@ -30,7 +44,8 @@ export function Chat({
   write: (q: string) => void;
   close: () => void;
 }) {
-  const [web, toggle] = useState(false);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const starting = isStarting(project.Product) && page === 0;
   const box = useRef<HTMLDivElement>(null);
   const {
     rows,
@@ -45,12 +60,50 @@ export function Chat({
     cancel,
     retryConnection,
   } = useTasks(project, on, accept);
+  useEffect(() => {
+    if (on && ai && !busy) input.current?.focus({ preventScroll: true });
+  }, [on, ai, page, busy]);
   const latest = rows.at(-1);
+  const conversation = [...rows]
+    .reverse()
+    .find(
+      (t) =>
+        t.Provider === provider &&
+        t.Revision === project.Revision &&
+        (t.Result.Intake || t.Result.Draft?.Brief),
+    );
+  const workingBrief =
+    conversation?.Result.Intake ??
+    (conversation?.State === "pending"
+      ? conversation.Result.Draft?.Brief
+      : undefined);
+  useEffect(() => {
+    showPreview(
+      workingBrief
+        ? {
+            id: project.ID,
+            revision: project.Revision,
+            provider,
+            brief: workingBrief,
+            pending: conversation?.State === "pending",
+          }
+        : undefined,
+    );
+  }, [
+    workingBrief,
+    conversation?.State,
+    project.ID,
+    project.Revision,
+    provider,
+    showPreview,
+  ]);
+  const guiding = starting || !!workingBrief;
+
   useEffect(() => {
     if (box.current) box.current.scrollTop = box.current.scrollHeight;
   }, [on, latest?.ID, latest?.State, latest?.Detail, error]);
   async function send(
-    mode = web ? "search" : "chat",
+    mode = web && !starting ? "search" : "chat",
     question = draft,
     stage = pages[page],
   ) {
@@ -60,13 +113,22 @@ export function Chat({
       (await start(mode, question, stage, provider)) &&
       !local &&
       question === draft
-    )
+    ) {
       write("");
+      if (mode === "search") toggle(false);
+    }
   }
   async function review(t: TaskRecord, apply: boolean) {
     const draft = t.Result.Draft;
-    if ((await decide(t, apply)) && apply && draft)
+    if ((await decide(t, apply)) && apply && draft) {
+      if (draft.Brief) {
+        toggle(false);
+        go(0);
+        close();
+        return;
+      }
       go(draft.Design ? 4 : draft.Plans?.length ? 2 : 1);
+    }
   }
   return (
     <aside hidden={!on}>
@@ -123,8 +185,14 @@ export function Chat({
             清除本页 {providerNames[provider]} 密钥
           </button>
         ))}
-      {on && ai && provider === "deepseek" && <Balance />}
+      {on && ai && provider === "deepseek" && !starting && <Balance />}
       <div ref={box} className="messages">
+        {starting && !rows.some((t) => t.Provider === provider) && (
+          <p className="aside-intro">
+            关于「{project.Product.Name}
+            」，你最想做一款什么样的产品？可以先说说你想卖给谁，或者他们遇到了什么麻烦。
+          </p>
+        )}
         {more && (
           <button disabled={busy} onClick={older}>
             加载更早的对话
@@ -188,40 +256,45 @@ export function Chat({
         )}
         {error && <p role="alert">{error}</p>}
       </div>
-      <div className="shortcuts">
-        <button
-          disabled={busy}
-          onClick={() => send("profit", "按已保存的成本测算利润")}
-        >
-          算利润
-        </button>
-        <button disabled={busy} onClick={() => send("quotes", "比较项目报价")}>
-          比报价
-        </button>
-        <button
-          disabled={busy}
-          onClick={() =>
-            send("budget", "按目标利润倒推成本，比较报价并起草询价方案")
-          }
-        >
-          按预算拟案
-        </button>
-        {ai && (
+      {!guiding && (
+        <div className="shortcuts">
           <button
             disabled={busy}
-            onClick={() => {
-              toggle(true);
-              write(
-                "联网查找 2 款同类竞品，按规格整理价格和来源，再据此拟定一个差异化方案，提交草稿供我确认。",
-              );
-            }}
+            onClick={() => send("profit", "按已保存的成本测算利润")}
           >
-            调研并拟方案
+            算利润
           </button>
-        )}
-      </div>
+          <button
+            disabled={busy}
+            onClick={() => send("quotes", "比较项目报价")}
+          >
+            比报价
+          </button>
+          <button
+            disabled={busy}
+            onClick={() =>
+              send("budget", "按目标利润倒推成本，比较报价并起草询价方案")
+            }
+          >
+            按预算拟案
+          </button>
+          {ai && (
+            <button
+              disabled={busy}
+              onClick={() => {
+                toggle(true);
+                write(
+                  "联网查找 2 款同类竞品，按规格整理价格和来源，再据此拟定一个差异化方案，提交草稿供我确认。",
+                );
+              }}
+            >
+              调研并拟方案
+            </button>
+          )}
+        </div>
+      )}
       <small>
-        {pages[page]} ·{" "}
+        {guiding ? "梳理需求" : pages[page]} ·{" "}
         {ai
           ? `发送至 ${providerNames[provider]} · 使用 API 额度`
           : "快捷测算可直接使用"}
@@ -233,10 +306,18 @@ export function Chat({
         }}
       >
         <textarea
+          ref={input}
+          rows={guiding ? 3 : 2}
           aria-label="提问"
           disabled={busy}
           placeholder={
-            ai ? "让助手调研、测算或修改模型…" : "启用密钥后可使用自然语言"
+            !ai
+              ? "启用密钥后可使用自然语言"
+              : guiding
+                ? workingBrief
+                  ? "补充细节，或纠正我的理解…"
+                  : "说说你的产品想法…"
+                : "让助手调研、测算或修改模型…"
           }
           value={draft}
           onChange={(e) => write(e.target.value)}
@@ -252,15 +333,19 @@ export function Chat({
           }}
         />
         <header>
-          <button
-            type="button"
-            aria-pressed={web}
-            className={web ? "active" : ""}
-            onClick={() => toggle(!web)}
-          >
-            <Globe />
-            联网搜索
-          </button>
+          {starting ? (
+            <small>Enter 发送</small>
+          ) : (
+            <button
+              type="button"
+              aria-pressed={web}
+              className={web ? "active" : ""}
+              onClick={() => toggle(!web)}
+            >
+              <Globe />
+              联网搜索
+            </button>
+          )}
           <button
             disabled={!ai || busy || !draft.trim()}
             className="primary"

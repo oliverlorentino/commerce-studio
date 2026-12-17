@@ -11,6 +11,9 @@ import (
 
 type modelFunc func(string, []Call, bool) Turn
 
+func (fn modelFunc) Interpret(context.Context, string) (Interpretation, error) {
+	return Interpretation{Intent: "other"}, nil
+}
 func (fn modelFunc) Next(_ context.Context, p string, h []Call, web bool) (Turn, error) {
 	return fn(p, h, web), nil
 }

@@ -17,6 +17,7 @@ type Turn struct {
 	Sources []string
 }
 type Model interface {
+	Interpret(context.Context, string) (Interpretation, error)
 	Next(context.Context, string, []Call, bool) (Turn, error)
 }
 
@@ -56,6 +57,15 @@ func Execute(ctx context.Context, model Model, p domain.Product, r domain.Reques
 		msg.Answer, _ = c.Execute(name, "{}")
 		msg.Steps = c.Steps
 		return msg, nil
+	}
+	if shouldInterpret(p, r, recent) {
+		if err := progress("正在梳理需求", nil); err != nil {
+			return msg, err
+		}
+		result, handled, err := interpret(ctx, model, p, question, recent)
+		if handled {
+			return result, err
+		}
 	}
 	prompt, err := promptFor(p, recent, question, stage)
 	if err != nil {

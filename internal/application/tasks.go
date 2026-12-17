@@ -67,6 +67,35 @@ func (s *Tasks) Get(ctx context.Context, project, id string) (domain.Task, error
 	return s.store.Task(ctx, project, id)
 }
 
+// The latest in-progress brief stays in context even when the user asks
+// several unrelated questions. Rows arrive newest first, scoped to one project.
+func conversationHistory(rows []domain.Task, provider string, revision int64) []domain.Message {
+	const limit = 4
+	history := make([]domain.Message, 0, limit)
+	seenBrief := false
+	for _, row := range rows {
+		msg := row.Result
+		if row.Provider != provider || msg.Answer == "" {
+			continue
+		}
+		isBrief := msg.Intake != nil || (msg.Draft != nil && msg.Draft.Brief != nil)
+		if isBrief && row.Revision != revision {
+			continue
+		}
+		if len(history) < limit {
+			history = append(history, msg)
+		} else if !seenBrief && msg.WorkingBrief() != nil {
+			history[limit-1] = msg
+		}
+		seenBrief = seenBrief || isBrief
+		if len(history) == limit && seenBrief {
+			break
+		}
+	}
+	slices.Reverse(history)
+	return history
+}
+
 // The HTTP request owns admission only. After commit the service owns the
 // execution context. A repeated request ID must never start a second model call.
 func (s *Tasks) Start(ctx context.Context, project string, r domain.Request, model agent.Model) (domain.Task, error) {
@@ -84,19 +113,7 @@ func (s *Tasks) Start(ctx context.Context, project string, r domain.Request, mod
 		if err != nil {
 			return t, err
 		}
-		for _, row := range rows {
-			// Switching providers must not forward the other provider's transcript.
-			if row.Provider != r.Provider {
-				continue
-			}
-			if row.Result.Answer != "" {
-				history = append(history, row.Result)
-			}
-			if len(history) == 4 {
-				break
-			}
-		}
-		slices.Reverse(history)
+		history = conversationHistory(rows, r.Provider, p.Revision)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -169,6 +186,8 @@ func (s *Tasks) execute(ctx context.Context, t domain.Task, p domain.Product, mo
 		t.State, t.Detail = domain.Failed, "密钥无效或无模型访问权限。"
 	case errors.Is(err, agent.ErrBalance):
 		t.State, t.Detail = domain.Failed, "该平台 API 余额或可用额度不足，请检查账单或切换供应商。"
+	case errors.Is(err, agent.ErrInterpretation):
+		t.State, t.Detail = domain.Failed, "未能整理出有效的需求，请重试或换一种说法。"
 	case errors.Is(err, agent.ErrNoSources):
 		t.State, t.Detail = domain.Failed, "本次搜索未返回可核对的来源，请调整商品关键词后重试。"
 	case errors.Is(err, agent.ErrQuota):

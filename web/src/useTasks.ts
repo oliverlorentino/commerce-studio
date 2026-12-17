@@ -17,7 +17,8 @@ export interface TaskRecord {
     | "done"
     | "pending"
     | "approved"
-    | "rejected";
+    | "rejected"
+    | "superseded";
   Detail: string;
   Result: Message;
 }
@@ -62,6 +63,8 @@ export function useTasks(
           setRows((old) => old.map((t) => (t.ID === id ? task : t)));
           if (task.State === "running")
             timer = window.setTimeout(() => sync(id), 850);
+          // Revising the brief can also retire an earlier pending task.
+          else if (task.Result.Intake || task.Result.Draft?.Brief) await sync();
           return;
         }
         const latest = await api<TaskRecord[]>(

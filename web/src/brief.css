@@ -1,0 +1,139 @@
+.brief-welcome {
+  max-width: 570px;
+  padding: clamp(28px, 9vh, 116px) 4px;
+  margin: auto;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  text-align: center;
+}
+.brief-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  color: var(--accent);
+  background: #eaf4ef;
+  border-radius: 15px;
+  margin-bottom: 20px;
+}
+.brief-icon svg {
+  width: 24px;
+  height: 24px;
+}
+.brief-welcome h2 {
+  font-size: 22px;
+  letter-spacing: -0.4px;
+}
+.brief-welcome p {
+  max-width: 390px;
+  line-height: 1.9;
+}
+.brief-hints,
+.brief-hints span,
+.brief-details dt,
+.research-focus small,
+.brief-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.brief-hints {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px 22px;
+  margin: 8px 0 25px;
+  font-size: 13px;
+  color: #656b68;
+}
+.brief-hints svg,
+.brief-details svg {
+  width: 15px;
+  height: 15px;
+  color: var(--accent);
+}
+.project-brief {
+  margin: 0 0 34px;
+}
+.brief-state {
+  font-size: 12px;
+  background: #eaf4ef;
+  color: var(--accent);
+  padding: 3px 10px;
+  border-radius: 16px;
+}
+.brief-details .brief-summary {
+  color: #343a37;
+  font-size: 15px;
+  line-height: 1.8;
+}
+.brief-details dl {
+  margin: 14px 0 22px;
+}
+.brief-details dl div {
+  display: grid;
+  grid-template-columns: 112px 1fr;
+  gap: 8px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+.brief-details dt {
+  font-size: 13px;
+  color: #646a67;
+  align-self: start;
+}
+.brief-details dd {
+  min-width: 0;
+  margin: 0;
+  white-space: pre-wrap;
+}
+.brief-compact .brief-summary {
+  font-size: 13px;
+}
+.brief-compact dl {
+  margin: 8px 0;
+}
+.brief-compact dl div {
+  grid-template-columns: 58px 1fr;
+  padding: 5px 0;
+  border: 0;
+}
+.brief-compact dt svg {
+  display: none;
+}
+.brief-compact details {
+  margin: 6px 0 12px;
+}
+.brief-note {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.research-focus {
+  background: #f5f8f6;
+  padding: 18px 20px;
+  border-radius: 13px;
+  margin: 18px 0;
+}
+.research-focus small {
+  color: var(--accent);
+  font-weight: 500;
+}
+.research-focus p {
+  color: #39423e;
+}
+.research-focus p:last-child {
+  margin-bottom: 0;
+}
+.aside-intro {
+  margin: 22px 0 18px;
+  line-height: 1.8;
+  color: #414844;
+}
+@container (max-width:480px) {
+  .brief-details dl div {
+    grid-template-columns: 90px 1fr;
+  }
+  .brief-welcome {
+    padding-top: 30px;
+  }
+}

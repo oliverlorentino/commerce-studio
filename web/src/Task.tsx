@@ -1,4 +1,5 @@
 import React from "react";
+import { BriefDetails } from "./ProjectBrief";
 import { Message, usd } from "./model";
 export function Task({
   msg,
@@ -35,7 +36,10 @@ export function Task({
       )}
       {draft && msg.Decision === "pending" && (
         <div className="proposal">
-          <strong>待确认的新增内容</strong>
+          <strong>
+            {draft.Brief ? "待确认的项目需求" : "待确认的新增内容"}
+          </strong>
+          {draft.Brief && <BriefDetails brief={draft.Brief} compact />}
           {draft.Evidence?.map((v, i) => (
             <div key={i}>
               <b>
@@ -85,10 +89,16 @@ export function Task({
               disabled={busy || stale}
               onClick={() => decide(true)}
             >
-              确认写入项目
+              {draft.Brief ? "确认需求" : "确认写入项目"}
             </button>
           </header>
         </div>
+      )}
+      {msg.Decision === "superseded" && draft?.Brief && (
+        <details>
+          <summary>需求已更新，查看旧版</summary>
+          <BriefDetails brief={draft.Brief} compact />
+        </details>
       )}
       {msg.Decision === "approved" && <small>已写入项目</small>}
       {msg.Decision === "rejected" && <small>已放弃草稿</small>}

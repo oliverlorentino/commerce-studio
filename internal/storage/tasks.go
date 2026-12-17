@@ -104,6 +104,19 @@ func (db SQLite) Transition(ctx context.Context, t domain.Task, from domain.Stat
 	if n != 1 {
 		return domain.ErrTransition
 	}
+	// Only the latest interpretation can be approved. Retire the previous
+	// brief in this transaction, leaving unrelated proposals untouched.
+	if from == domain.Running && t.Result.WorkingBrief() != nil {
+		_, err = tx.ExecContext(ctx, `UPDATE tasks SET state=?, updated=?,
+ result=CAST(json_set(CAST(result AS TEXT),'$.Decision',?) AS BLOB)
+ WHERE project=? AND revision=? AND provider=? AND seq<? AND state=?
+ AND json_type(CAST(result AS TEXT),'$.Draft.Brief')='object'`,
+			domain.Superseded, time.Now().UnixMilli(), domain.Superseded,
+			t.Project, t.Revision, t.Provider, t.Seq, domain.Pending)
+		if err != nil {
+			return err
+		}
+	}
 	if product != nil {
 		if err = store(ctx, tx, *product); err != nil {
 			return err

@@ -18,6 +18,8 @@ import {
   PenLine,
 } from "lucide-react";
 import {
+  isStarting,
+  Preview,
   Product,
   Summary,
   Project,
@@ -63,6 +65,9 @@ function App() {
   const ai = index.providers[provider] || sessionKeys[provider];
   const [chat, openChat] = useState(false);
   const [draft, write] = useState("");
+  const [web, toggleWeb] = useState(false);
+  const [preview, showPreview] = useState<Preview>();
+
   const [error, fail] = useState("");
   const [loading, wait] = useState(true);
   const lock = useRef(false);
@@ -82,6 +87,8 @@ function App() {
     search("");
     archive(arch);
     openChat(false);
+    toggleWeb(false);
+    showPreview(undefined);
     write("");
     setPage(0);
     if (!id) {
@@ -92,7 +99,10 @@ function App() {
     wait(true);
     try {
       const next = normalize(await api<Project>("projects/" + id));
-      if (ticket === seq.current) select(next);
+      if (ticket === seq.current) {
+        select(next);
+        if (isStarting(next.Product)) openChat(true);
+      }
     } catch (e) {
       fail(String(e));
     } finally {
@@ -120,7 +130,9 @@ function App() {
       if (create) {
         setPage(0);
         write("");
-        openChat(false);
+        openChat(true);
+        toggleWeb(false);
+        showPreview(undefined);
         archive(false);
       }
       await reload().catch(() => fail("项目已保存，请刷新列表。"));
@@ -143,8 +155,16 @@ function App() {
     p: project.Product,
     save,
     go: setPage,
-    ask: (q) => {
-      write(q);
+    preview:
+      preview?.id === project.ID &&
+      preview.revision === project.Revision &&
+      preview.provider === provider
+        ? preview
+        : undefined,
+    chatOpen: chat,
+    ask: (q, search = false) => {
+      toggleWeb(search);
+      if (q) write(q);
       openChat(true);
     },
     ai,
@@ -322,7 +342,10 @@ function App() {
                   <button
                     key={label}
                     className={page === i ? "active" : ""}
-                    onClick={() => setPage(i)}
+                    onClick={() => {
+                      if (page !== i) toggleWeb(false);
+                      setPage(i);
+                    }}
                   >
                     {label}
                   </button>
@@ -353,6 +376,9 @@ function App() {
             );
             reload().catch(() => fail("项目已保存，请刷新列表。"));
           }}
+          showPreview={showPreview}
+          web={web}
+          toggle={toggleWeb}
           provider={provider}
           choose={choose}
           allowKey={!index.providers[provider]}
@@ -369,11 +395,12 @@ function App() {
       )}
       {modal && (
         <Modal
-          title={modal === "create" ? "新建产品项目" : "编辑项目"}
+          title={modal === "create" ? "新建项目" : "编辑项目"}
           close={() => edit(undefined)}
         >
           {error && <div role="alert">{error}</div>}
           <ProjectForm
+            key={modal === "edit" ? project?.Revision : "new"}
             initial={modal === "edit" && project ? project.Product : blank()}
             submit={(v) => save(v, modal === "create")}
           />

@@ -28,6 +28,9 @@ func promptFor(p domain.Product, history []domain.Message, question, stage strin
 	// References to selected records cannot be indices into a truncated slice.
 	info := map[string]any{"名称": p.Name, "市场": p.Market, "渠道": p.Channel, "目标": clip(p.Idea, 8000), "成本": p.Costs, "示例": p.Sample,
 		"近期方案": tail(p.Plans, 5), "近期竞品": tail(p.Evidence, 8), "近期报价": tail(p.Quotes, 8), "最新设计": tail(p.Designs, 1), "近期打样": tail(p.Reviews, 3)}
+	if p.Direction != nil {
+		info["商品需求"] = p.Direction
+	}
 	if p.Choice >= 0 && p.Choice < len(p.Plans) {
 		info["选定方案"] = p.Plans[p.Choice]
 	}
@@ -48,6 +51,10 @@ func promptFor(p domain.Product, history []domain.Message, question, stage strin
 
 // The web search pass does not need the project's private history or costs.
 func searchPrompt(p domain.Product, question string) string {
-	data, _ := json.Marshal(map[string]string{"商品": p.Name, "市场": clip(p.Market, 500), "渠道": clip(p.Channel, 500), "请求": question})
+	item := p.Name
+	if p.Direction != nil {
+		item = p.Direction.Item
+	}
+	data, _ := json.Marshal(map[string]string{"商品": item, "市场": clip(p.Market, 500), "渠道": clip(p.Channel, 500), "请求": question})
 	return string(data)
 }

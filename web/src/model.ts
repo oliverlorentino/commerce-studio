@@ -63,15 +63,41 @@ export interface Costs {
   Rate: number;
   Target: number;
 }
+export interface Direction {
+  Item: string;
+  Audience: string;
+  Goal: string;
+  Constraints: string;
+  Research: string;
+}
+export interface Brief extends Direction {
+  Market: string;
+  Channel: string;
+  Summary: string;
+}
+export interface Preview {
+  id: string;
+  revision: number;
+  provider: Provider;
+  brief: Brief;
+  pending: boolean;
+}
 export interface Message {
+  Intake?: Brief;
   Question: string;
   Answer: string;
   Steps?: string[];
   Sources?: string[];
   Decision?: string;
-  Draft?: { Evidence: Evidence[]; Plans: Plan[]; Design?: Design };
+  Draft?: {
+    Brief?: Brief;
+    Evidence: Evidence[];
+    Plans: Plan[];
+    Design?: Design;
+  };
 }
 export interface Product {
+  Direction?: Direction;
   Name: string;
   Market: string;
   Channel: string;
@@ -103,7 +129,9 @@ export interface View {
   p: Product;
   save: (patch: Partial<Product>) => Promise<boolean>;
   go: (page: number) => void;
-  ask: (prompt: string) => void;
+  ask: (prompt: string, search?: boolean) => void;
+  preview?: Preview;
+  chatOpen: boolean;
   ai: boolean;
   imageAI: boolean;
 }
@@ -207,4 +235,24 @@ export function step(p: Product) {
   if (p.Selected < 0 || !p.Costs.Sale) return 3;
   if (!p.Designs.length) return 4;
   return 5;
+}
+
+export function isStarting(p: Product) {
+  return (
+    !p.Direction &&
+    !p.Idea &&
+    !p.Evidence.length &&
+    !p.Plans.length &&
+    !p.Designs.length &&
+    !p.Quotes.length
+  );
+}
+export function researchPrompt(p: Product) {
+  const focus =
+    p.Direction?.Research ||
+    "调查目标市场同类商品的价格、评论痛点和差异化机会。";
+  return (
+    focus +
+    "\n请联网查找 2 款具体竞品，核对规格、价格与来源，整理为待确认的调研记录。没有可靠证据的内容请标明未知。"
+  );
 }

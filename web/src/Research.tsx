@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Plus, Sparkles, PenLine } from "lucide-react";
-import { View, Evidence, usd, amount } from "./model";
+import { View, Evidence, usd, amount, researchPrompt } from "./model";
 import { Input, values } from "./forms";
 import { Modal } from "./ui";
 export function Research({ p, save, ask }: View) {
@@ -29,6 +29,12 @@ export function Research({ p, save, ask }: View) {
           添加竞品
         </button>
       </header>
+      {p.Direction && (
+        <div className="research-focus">
+          <small>本轮调研问题</small>
+          <p>{p.Direction.Research}</p>
+        </div>
+      )}
       <div className="table">
         <table>
           <thead>
@@ -96,7 +102,8 @@ export function Research({ p, save, ask }: View) {
                   selected
                     .map((i) => p.Evidence[i].Name + " " + p.Evidence[i].SKU)
                     .join("、")
-              : "调查目标市场同类商品的价格、评论痛点和差异化机会，注明来源和具体规格。",
+              : researchPrompt(p),
+            selected.length === 0,
           )
         }
       >

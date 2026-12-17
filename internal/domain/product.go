@@ -35,19 +35,30 @@ type Design struct {
 type Review struct{ Design, Status, Comment string }
 
 type Message struct {
+	Intake           *Brief `json:",omitempty"`
 	Question, Answer string
 	Steps            []string
 	Sources          []string
 	Draft            *Proposal
 	Decision         string
 }
+
+func (m Message) WorkingBrief() *Brief {
+	if m.Decision == string(Pending) && m.Draft != nil {
+		return m.Draft.Brief
+	}
+	return m.Intake
+}
+
 type Proposal struct {
+	Brief    *Brief `json:",omitempty"`
 	Evidence []Evidence
 	Plans    []Plan
 	Design   *Design
 }
 
 type Product struct {
+	Direction                           *Direction `json:",omitempty"`
 	Name, Market, Idea, Channel, Sample string
 	Evidence                            []Evidence
 	Plans                               []Plan
@@ -78,6 +89,9 @@ func (p Product) Validate() error {
 		return ErrInvalid
 	}
 	if p.Choice < -1 || p.Choice >= len(p.Plans) || p.Selected < -1 || p.Selected >= len(p.Quotes) {
+		return ErrInvalid
+	}
+	if p.Direction != nil && !p.Brief().Ready() {
 		return ErrInvalid
 	}
 	if !p.validReferences() {

@@ -113,9 +113,13 @@ test("isolated project workflow", { timeout: 60000 }, async (t) => {
   for (const ext of ["glb", "stl"])
     assert.ok(zip.file(new RegExp("\\." + ext + "$", "i")).length);
   await click("新建项目");
-  await fill("产品名称", "杯垫实验");
+  assert.equal(await page.locator("dialog input,dialog textarea").count(), 1);
+  await fill("项目标题", "杯垫实验");
   await click("创建项目");
   await page.getByRole("heading", { name: "杯垫实验" }).waitFor();
+  await page.getByText("先聊聊你的产品想法").waitFor();
+  await page.getByText(/关于「杯垫实验」/).waitFor();
+  await click("关闭助手");
   await click("市场调研");
   await click("添加竞品");
   await fill("商品名称", "石质杯垫");
@@ -184,5 +188,110 @@ test("isolated project workflow", { timeout: 60000 }, async (t) => {
     )
       throw Error("overflow " + tab);
   }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await verifyIntake(page, click, fill);
   assert.deepEqual(errors, []);
 });
+
+// Exercise the assistant UI without sending any requests to an AI provider.
+async function verifyIntake(page, click, fill) {
+  await click("新建项目");
+  await fill("项目标题", "小岛计划");
+  const saved = page.waitForResponse(
+    (r) => r.request().method() === "POST" && r.url().endsWith("/api/projects"),
+  );
+  await click("创建项目");
+  const project = await (await saved).json();
+  const path = "**/api/projects/" + project.ID + "/tasks";
+  const direction = {
+    Item: "桌面收纳架",
+    Goal: "在小书桌整理文具",
+    Audience: "租客",
+    Constraints: "免打孔",
+    Research: "日本市场中同类收纳架有哪些尺寸？",
+  };
+  const brief = {
+    ...direction,
+    Summary: "面向日本租客，用免打孔的桌面收纳架整理文具。",
+    Market: "日本",
+    Channel: "",
+  };
+  const tasks = [];
+  await page.route(path, async (route) => {
+    if (route.request().method() === "GET")
+      return route.fulfill({ json: tasks });
+    const { ID, Mode, Provider, Question, Revision } = route
+      .request()
+      .postDataJSON();
+    const first = !tasks.length;
+    const record = {
+      ID,
+      Mode,
+      Provider,
+      Question,
+      Revision,
+      State: first ? "done" : "pending",
+      Result: first
+        ? {
+            Question,
+            Answer: "想先在哪个国家销售？",
+            Intake: { Item: direction.Item },
+          }
+        : {
+            Question,
+            Answer: "请确认。",
+            Draft: { Brief: brief },
+            Decision: "pending",
+          },
+    };
+    tasks.unshift(record);
+    await route.fulfill({ json: record });
+  });
+  await page.route(path + "/*/decision", async (route) => {
+    const { Decision } = route.request().postDataJSON();
+    tasks[0].State = tasks[0].Result.Decision = Decision;
+    await route.fulfill({
+      json: {
+        ...project,
+        Revision: project.Revision + 1,
+        Product: {
+          ...project.Product,
+          Market: brief.Market,
+          Idea: brief.Summary,
+          Direction: direction,
+        },
+      },
+    });
+  });
+  await fill("DeepSeek API Key", "sk-fixture");
+  await click("本页启用");
+  await fill("提问", "我想做桌面收纳架");
+  await click("发送");
+  await page.getByText("梳理中", { exact: true }).waitFor();
+  await page.getByText("想先在哪个国家销售？").waitFor();
+  assert.equal(await page.getByText("确认需求").count(), 0);
+  await fill("提问", "日本，帮租客在小书桌整理文具，要免打孔");
+  await click("发送");
+  await page.getByText("待确认的项目需求").waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await click("确认需求");
+  await page.getByText("需求摘要", { exact: true }).waitFor();
+  await page.locator("main").getByText(brief.Summary).waitFor();
+  await click("准备联网调研");
+  assert.ok(
+    (await page.getByLabel("提问", { exact: true }).inputValue()).includes(
+      direction.Research,
+    ),
+  );
+  assert.equal(
+    await page
+      .getByRole("button", { name: "联网搜索", exact: true })
+      .getAttribute("aria-pressed"),
+    "true",
+  );
+  assert.deepEqual(
+    tasks.map((t) => t.Mode),
+    ["chat", "chat"],
+  );
+  assert.equal(tasks[0].State, "approved");
+}

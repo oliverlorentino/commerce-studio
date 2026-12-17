@@ -114,6 +114,9 @@ func TestStaleAndRollback(t *testing.T) {
 
 type blocked struct{ called chan struct{} }
 
+func (b blocked) Interpret(context.Context, string) (agent.Interpretation, error) {
+	return agent.Interpretation{Intent: "other"}, nil
+}
 func (b blocked) Next(ctx context.Context, _ string, _ []agent.Call, _ bool) (agent.Turn, error) {
 	close(b.called)
 	<-ctx.Done()

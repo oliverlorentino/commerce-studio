@@ -20,6 +20,7 @@ const (
 	Pending     State = "pending"
 	Approved    State = "approved"
 	Rejected    State = "rejected"
+	Superseded  State = "superseded"
 	Cancelled   State = "cancelled"
 	Interrupted State = "interrupted"
 	Failed      State = "failed"
@@ -65,6 +66,14 @@ func (t Task) Decide(p Project, decision State) (Project, error) {
 	}
 	d := t.Result.Draft
 	v := p.Product
+	if b := d.Brief; b != nil {
+		if !b.Ready() || len(d.Evidence)+len(d.Plans) > 0 || d.Design != nil {
+			return p, ErrInvalid
+		}
+		direction := b.Direction
+		v.Direction = &direction
+		v.Market, v.Channel, v.Idea = b.Market, b.Channel, b.Summary
+	}
 	for _, e := range d.Evidence {
 		for _, old := range v.Evidence {
 			if e.Source == old.Source && e.SKU == old.SKU {
