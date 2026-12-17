@@ -615,3 +615,25 @@
     margin-top: 4px;
   }
 }
+.explore-cta,
+.direction-choices {
+  display: flex;
+  gap: 9px;
+  margin-top: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.explore-cta button,
+.direction-choices button {
+  font-size: 13px;
+  border-color: #d8e4dc;
+  color: var(--accent);
+}
+.direction-choices {
+  flex-direction: column;
+  align-items: stretch;
+}
+.direction-choices button {
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}

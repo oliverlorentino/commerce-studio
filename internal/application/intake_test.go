@@ -93,3 +93,7 @@ func TestRevisingProjectBrief(t *testing.T) {
 		t.Fatal(prompt)
 	}
 }
+
+func (intakeModel) Compare(context.Context, string) (agent.Comparison, error) {
+	return agent.Comparison{}, errors.New("unexpected exploration")
+}

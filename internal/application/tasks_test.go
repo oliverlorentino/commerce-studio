@@ -176,3 +176,7 @@ func TestInterruptedAfterRestart(t *testing.T) {
 	waitTask(t, next, p.ID, task.ID, domain.Interrupted)
 	startBudget(t, next, p)
 }
+
+func (blocked) Compare(context.Context, string) (agent.Comparison, error) {
+	return agent.Comparison{}, errors.New("unexpected exploration")
+}

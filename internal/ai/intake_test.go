@@ -51,3 +51,27 @@ func TestIntakeContract(t *testing.T) {
 		})
 	}
 }
+
+func TestCompareDirections(t *testing.T) {
+	for _, provider := range []string{DeepSeek, OpenAI} {
+		c := Client{Provider: provider, Key: "fixture", Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+			var body struct {
+				Choice struct{ Name string } `json:"tool_choice"`
+				Tools  []struct {
+					Name   string
+					Strict bool
+				}
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Tools) != 1 || body.Tools[0].Name != "compare_directions" || !body.Tools[0].Strict || body.Choice.Name != "compare_directions" {
+				t.Fatal("incorrect comparison contract")
+			}
+			args, _ := json.Marshal(`{"Recommendation":"先验证摆件","Options":[{"Name":"摆件","Finding":"展示","Source":1},{"Name":"吊坠","Finding":"佩戴","Source":2}]}`)
+			data := `{"status":"completed","output":[{"type":"function_call","name":"compare_directions","arguments":` + string(args) + `}]}`
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(data))}, nil
+		})}
+		got, err := c.Compare(t.Context(), "test")
+		if err != nil || len(got.Options) != 2 || got.Options[1].Source != 2 {
+			t.Fatal(err, got)
+		}
+	}
+}

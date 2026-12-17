@@ -81,8 +81,10 @@ export interface Preview {
   provider: Provider;
   brief: Brief;
   pending: boolean;
+  options?: string[];
 }
 export interface Message {
+  Options?: string[];
   Intake?: Brief;
   Question: string;
   Answer: string;
@@ -182,7 +184,9 @@ function requestBody(path: string, method: string, data: unknown) {
     path.endsWith("/assistant") && task.Mode === "image"
       ? "openai"
       : path.endsWith("/tasks") &&
-          (task.Mode === "chat" || task.Mode === "search")
+          (task.Mode === "chat" ||
+            task.Mode === "search" ||
+            task.Mode === "explore")
         ? task.Provider
         : undefined;
   return provider && credentials[provider]
@@ -247,6 +251,10 @@ export function isStarting(p: Product) {
     !p.Quotes.length
   );
 }
+export function selectDirection(name: string, index: number) {
+  return `我选择第 ${index + 1} 个方向「${name}」，请整理成产品需求。`;
+}
+
 export function researchPrompt(p: Product) {
   const focus =
     p.Direction?.Research ||

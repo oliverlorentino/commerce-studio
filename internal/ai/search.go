@@ -14,7 +14,7 @@ import (
 func (c Client) search(ctx context.Context, brief string) (agent.Turn, error) {
 	body := c.responseParams()
 	body["input"] = brief
-	body["instructions"] = "只生成一条适合目标市场的商品搜索词，选用该市场语言，保留用户指定的平台、品牌、型号、站点和关键规格。仅输出搜索词，不输出分析、引号、代码或个人信息。"
+	body["instructions"] = "只生成一条适合目标市场的商品搜索词，采用当地语言，明确包含目标国家或地区的当地名称，优先匹配当地零售网站，保留用户指定的平台、品牌、型号、站点和关键规格。仅输出搜索词，不输出分析、引号、代码或个人信息。"
 	body["max_output_tokens"] = 128
 	var reply responseEnvelope
 	if err := c.post(ctx, "responses", body, &reply); err != nil {

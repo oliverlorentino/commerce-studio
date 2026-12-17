@@ -35,7 +35,8 @@ type Design struct {
 type Review struct{ Design, Status, Comment string }
 
 type Message struct {
-	Intake           *Brief `json:",omitempty"`
+	Options          []string `json:",omitempty"`
+	Intake           *Brief   `json:",omitempty"`
 	Question, Answer string
 	Steps            []string
 	Sources          []string

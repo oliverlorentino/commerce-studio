@@ -88,3 +88,7 @@ func TestSearchBoundaryAndToolSchema(t *testing.T) {
 		}
 	}
 }
+
+func (modelFunc) Compare(context.Context, string) (Comparison, error) {
+	return Comparison{}, errors.New("unexpected exploration")
+}

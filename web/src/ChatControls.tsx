@@ -353,20 +353,18 @@ export function Composer({
               />
             )}
           </Menu>
-          {!action.starting && (
-            <button
-              type="button"
-              title="联网搜索"
-              aria-label="联网搜索"
-              className="chat-icon search-switch"
-              aria-pressed={web}
-              disabled={action.busy}
-              onClick={() => toggle(!web)}
-            >
-              <Globe />
-              {web && "联网"}
-            </button>
-          )}
+          <button
+            type="button"
+            title="联网搜索"
+            aria-label="联网搜索"
+            className="chat-icon search-switch"
+            aria-pressed={web}
+            disabled={action.busy}
+            onClick={() => toggle(!web)}
+          >
+            <Globe />
+            {web && "联网"}
+          </button>
           <label className="model-picker">
             <select
               aria-label="模型供应商"
@@ -404,9 +402,11 @@ export function Composer({
       </form>
       <small className="composer-caption">
         {action.ai
-          ? web && !action.starting
+          ? web
             ? "联网搜索会产生额外费用"
-            : "发送将使用 API 额度"
+            : action.starting
+              ? "使用 API 额度 · 明确要求调研会联网计费"
+              : "发送将使用 API 额度"
           : "启用模型后可发送消息"}
       </small>
     </div>

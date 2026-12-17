@@ -1,6 +1,11 @@
 import React, { useEffect, useRef } from "react";
 import { useChatScroll } from "./useChatScroll";
-import { ArrowDown, LoaderCircle } from "lucide-react";
+import {
+  ArrowDown,
+  LoaderCircle,
+  ScanSearch,
+  ArrowUpRight,
+} from "lucide-react";
 import { ChatHeader, Composer, ChatWelcome, Credential } from "./ChatControls";
 import { Task } from "./Task";
 import { useTasks, TaskRecord } from "./useTasks";
@@ -12,6 +17,7 @@ import {
   providerNames,
   Preview,
   isStarting,
+  selectDirection,
 } from "./model";
 export function Chat({
   provider,
@@ -87,6 +93,7 @@ export function Chat({
             revision: project.Revision,
             provider,
             brief: workingBrief,
+            options: conversation?.Result.Options,
             pending: conversation?.State === "pending",
           }
         : undefined,
@@ -94,6 +101,7 @@ export function Chat({
   }, [
     workingBrief,
     conversation?.State,
+    conversation?.Result.Options,
     project.ID,
     project.Revision,
     provider,
@@ -116,7 +124,7 @@ export function Chat({
     } else send(mode, text);
   }
   async function send(
-    mode = web && !starting ? "search" : "chat",
+    mode = web ? (starting ? "explore" : "search") : "chat",
     question = draft,
     stage = pages[page],
   ) {
@@ -128,7 +136,7 @@ export function Chat({
       question === draft
     ) {
       write("");
-      if (mode === "search") toggle(false);
+      if (mode === "search" || mode === "explore") toggle(false);
     }
   }
   async function review(t: TaskRecord, apply: boolean) {
@@ -183,6 +191,50 @@ export function Chat({
                     stale={stale}
                     decide={(apply) => review(t, apply)}
                   />
+                  {t.ID === conversation?.ID &&
+                    t.Result.Intake &&
+                    !stale &&
+                    (t.Result.Options?.length ? (
+                      <div className="direction-choices">
+                        <small>选择方向填入对话框，发送后继续完善需求</small>
+                        {t.Result.Options.map((name, index) => (
+                          <button
+                            key={name}
+                            className="outline"
+                            disabled={busy}
+                            onClick={() =>
+                              run("chat", selectDirection(name, index))
+                            }
+                          >
+                            <span>
+                              {index + 1}. {name}
+                            </span>
+                            <ArrowUpRight />
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      (t.Result.Intake.Item ||
+                        t.Result.Intake.Audience ||
+                        t.Result.Intake.Goal) && (
+                        <div className="explore-cta">
+                          <button
+                            className="outline"
+                            disabled={busy || !ai}
+                            onClick={() =>
+                              send(
+                                "explore",
+                                "请按现有信息联网调研，比较可行的商品方向并给出建议。",
+                              )
+                            }
+                          >
+                            <ScanSearch />
+                            先调研商品方向
+                          </button>
+                          <small>联网计费</small>
+                        </div>
+                      )
+                    ))}
                   {t.State === "running" && (
                     <p role="status" className="chat-progress">
                       <LoaderCircle />
@@ -256,13 +308,15 @@ export function Chat({
           placeholder={
             !ai
               ? "启用密钥后可使用自然语言"
-              : guiding
-                ? workingBrief
-                  ? "补充细节，或纠正我的理解…"
-                  : "说说你的产品想法…"
-                : web
-                  ? "输入要搜索的问题…"
-                  : "询问项目助手…"
+              : web
+                ? "输入要搜索的问题…"
+                : conversation?.Result.Options?.length
+                  ? "选一个方向，或继续提问…"
+                  : guiding
+                    ? workingBrief
+                      ? "补充细节，或纠正我的理解…"
+                      : "说说你的产品想法…"
+                    : "询问项目助手…"
           }
         />
       )}

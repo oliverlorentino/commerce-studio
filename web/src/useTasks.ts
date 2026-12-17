@@ -119,7 +119,10 @@ export function useTasks(
       const body = {
         ID,
         Mode,
-        Provider: Mode === "chat" || Mode === "search" ? provider : undefined,
+        Provider:
+          Mode === "chat" || Mode === "search" || Mode === "explore"
+            ? provider
+            : undefined,
         Question: Question.trim(),
         Stage,
         Revision: project.Revision,

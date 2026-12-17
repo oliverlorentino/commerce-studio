@@ -33,6 +33,12 @@ func (b Brief) Validate() error {
 	return nil
 }
 
+// A category is enough to investigate competing forms. Choosing a form and
+// approving the resulting product brief remain separate user decisions.
+func (b Brief) CanExplore() bool {
+	return specific(b.Item)
+}
+
 // Unknown optional information stays blank. A vague project cannot graduate
 // to an actionable brief even if a provider labels it ready.
 func (b Brief) Missing() string {

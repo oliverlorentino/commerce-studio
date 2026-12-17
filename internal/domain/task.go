@@ -35,7 +35,7 @@ func (r Request) Local() bool {
 	return r.Mode == "profit" || r.Mode == "quotes" || r.Mode == "budget"
 }
 func (r Request) Validate() error {
-	if !ID.MatchString(r.ID) || r.Revision < 1 || len(r.Stage) > 100 || len(r.Question) > 8000 || strings.TrimSpace(r.Question) == "" || (!r.Local() && r.Mode != "chat" && r.Mode != "search") {
+	if !ID.MatchString(r.ID) || r.Revision < 1 || len(r.Stage) > 100 || len(r.Question) > 8000 || strings.TrimSpace(r.Question) == "" || (!r.Local() && r.Mode != "chat" && r.Mode != "search" && r.Mode != "explore") {
 		return ErrInvalid
 	}
 	return nil

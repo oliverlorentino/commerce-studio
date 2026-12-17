@@ -239,6 +239,25 @@ async function verifyIntake(page, click, fill) {
       .request()
       .postDataJSON();
     const first = !tasks.length;
+    if (Mode === "explore") {
+      const record = {
+        ID,
+        Mode,
+        Provider,
+        Question,
+        Revision,
+        State: "done",
+        Result: {
+          Question,
+          Answer: "可以先比较两种收纳方式。",
+          Intake: { Item: "桌面收纳架", Market: "日本" },
+          Options: ["分层架", "夹持式收纳架"],
+          Sources: ["https://example.org/stand"],
+        },
+      };
+      tasks.unshift(record);
+      return route.fulfill({ json: record });
+    }
     const record = {
       ID,
       Mode,
@@ -286,6 +305,14 @@ async function verifyIntake(page, click, fill) {
   });
   await fill("DeepSeek API Key", "sk-fixture");
   await click("本页启用");
+  await click("联网搜索");
+  assert.equal(
+    await page
+      .getByRole("button", { name: "联网搜索", exact: true })
+      .getAttribute("aria-pressed"),
+    "true",
+  );
+  await click("联网搜索");
   await click("从产品想法开始");
   assert.equal(
     await page.getByLabel("提问", { exact: true }).inputValue(),
@@ -309,7 +336,15 @@ async function verifyIntake(page, click, fill) {
   assert.ok(await page.locator("aside").evaluate((a) => a.clientWidth > 450));
   await click("收窄侧栏");
   assert.equal(await page.getByText("确认需求").count(), 0);
-  await fill("提问", "日本，帮租客在小书桌整理文具，要免打孔");
+  await click("先调研商品方向");
+  await page.getByText("调研候选方向").waitFor();
+  assert.equal(tasks[0].Provider, "deepseek");
+  assert.equal(tasks[0].Mode, "explore");
+  await page.locator("aside .direction-choices button").last().click();
+  const selected = await page.getByLabel("提问", { exact: true }).inputValue();
+  assert.ok(selected.includes("夹持式收纳架"));
+  assert.equal(tasks.length, 2);
+  await fill("提问", selected + "日本，帮租客在小书桌整理文具，要免打孔");
   await click("发送");
   await page.getByText("待确认的项目需求").waitFor();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -332,7 +367,7 @@ async function verifyIntake(page, click, fill) {
   );
   assert.deepEqual(
     tasks.map((t) => t.Mode),
-    ["chat", "chat"],
+    ["chat", "explore", "chat"],
   );
   assert.equal(tasks[0].State, "approved");
 }

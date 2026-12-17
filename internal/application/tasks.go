@@ -186,6 +186,8 @@ func (s *Tasks) execute(ctx context.Context, t domain.Task, p domain.Product, mo
 		t.State, t.Detail = domain.Failed, "密钥无效或无模型访问权限。"
 	case errors.Is(err, agent.ErrBalance):
 		t.State, t.Detail = domain.Failed, "该平台 API 余额或可用额度不足，请检查账单或切换供应商。"
+	case errors.Is(err, agent.ErrComparison):
+		t.State, t.Detail = domain.Failed, "调研结果无法核对，请调整范围后重试。重新联网会产生费用。"
 	case errors.Is(err, agent.ErrInterpretation):
 		t.State, t.Detail = domain.Failed, "未能整理出有效的需求，请重试或换一种说法。"
 	case errors.Is(err, agent.ErrNoSources):
