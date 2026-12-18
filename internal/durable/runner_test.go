@@ -89,7 +89,7 @@ func setup(t *testing.T) (Runner, *fixture, *application.Tasks, Job) {
 	model := &fixture{}
 	r := Runner{DB: db, Resolve: func(string) (agent.Model, error) { return model, nil }}
 	j := Job{strings.Repeat("a", 32), strings.Repeat("b", 32)}
-	check(t, db.Store(ctx, domain.Project{ID: j.Project, Revision: 1, Product: domain.Product{Name: "desk lamp"}}))
+	check(t, db.Store(ctx, domain.Project{ID: j.Project, Revision: 1, Product: domain.Product{Name: "desk lamp", Choice: -1, Selected: -1}}))
 	tasks, err := application.NewTasks(ctx, db, 1)
 	check(t, err)
 	t.Cleanup(tasks.Close)
@@ -133,6 +133,23 @@ func TestPauseReplayAndSearch(t *testing.T) {
 	advance(done)
 	reports, err := tasks.Reports(ctx, j.Project, 0)
 	check(t, err)
+	if len(reports) != 0 {
+		t.Fatal("pending report visible")
+	}
+	current, err := tasks.Get(ctx, j.Project, j.ID)
+	check(t, err)
+	if current.State != domain.Pending || !current.Result.Draft.Report {
+		t.Fatal(current.State)
+	}
+	list, err := r.DB.List(ctx)
+	check(t, err)
+	if list[0].Reports != 0 {
+		t.Fatal("pending report counted")
+	}
+	_, err = tasks.Decide(ctx, j.Project, j.ID, domain.Approved)
+	check(t, err)
+	reports, err = tasks.Reports(ctx, j.Project, 0)
+	check(t, err)
 	if len(reports) != 1 || !strings.Contains(reports[0].Result.Answer, "verified") || len(reports[0].Result.Sources) != 1 || reports[0].Result.Sources[0] != "https://example.org/b" || m.calls.Load() != 4 || m.searches.Load() != 2 {
 		t.Fatal("replay failed", reports, m.calls.Load(), m.searches.Load())
 	}
@@ -141,7 +158,7 @@ func TestPauseReplayAndSearch(t *testing.T) {
 	last := events[len(events)-1]
 	more, err := tasks.Events(ctx, j.Project, j.ID, last.Seq-1)
 	check(t, err)
-	if last.State != domain.Done || len(more) != 1 {
+	if last.State != domain.Approved || len(more) != 1 {
 		t.Fatal(events)
 	}
 }
@@ -192,7 +209,7 @@ func TestOutboxRestart(t *testing.T) {
 	check(t, c.GetWorkflow(ctx, queue+"-"+j.ID, "").Get(ctx, nil))
 	task, err := tasks.Get(ctx, j.Project, j.ID)
 	check(t, err)
-	if m.calls.Load() != 4 || m.searches.Load() != 2 || task.State != domain.Done {
+	if m.calls.Load() != 4 || m.searches.Load() != 2 || task.State != domain.Pending {
 		t.Fatal("unexpected workflow result", task)
 	}
 }

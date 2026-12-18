@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/oliverlorentino/commerce-studio/internal/agent"
+	"github.com/oliverlorentino/commerce-studio/internal/cad"
 	"github.com/oliverlorentino/commerce-studio/internal/domain"
 )
 
@@ -105,7 +106,7 @@ func conversationHistory(rows []domain.Task, provider string, revision int64) []
 	seenBrief := false
 	for _, row := range rows {
 		msg := row.Result
-		if row.Provider != provider || msg.Answer == "" && !msg.NoMatches {
+		if row.Provider != provider || row.State == domain.Rejected || row.State == domain.Superseded || msg.Answer == "" && !msg.NoMatches {
 			continue
 		}
 		isBrief := msg.Intake != nil || (msg.Draft != nil && msg.Draft.Brief != nil)
@@ -170,7 +171,7 @@ func (s *Tasks) Start(ctx context.Context, project string, r domain.Request, mod
 			if err != nil {
 				return t, err
 			}
-			if report.Provider == r.Provider && report.HasReport() {
+			if report.Provider == r.Provider && (report.HasReport() || report.State == domain.Pending && p.Product.Direction != nil && slices.Contains(report.Result.Options, p.Product.Direction.Item)) {
 				background.Report = report.Result.Answer
 			}
 		}
@@ -253,6 +254,12 @@ func Complete(ctx context.Context, t domain.Task, msg domain.Message, err error)
 		t.State, t.Detail = domain.Failed, "密钥无效或无模型访问权限。"
 	case errors.Is(err, agent.ErrBalance):
 		t.State, t.Detail = domain.Failed, "该平台 API 余额或可用额度不足，请检查账单或切换供应商。"
+	case errors.Is(err, cad.ErrKernel):
+		t.State, t.Detail = domain.Failed, "CAD 引擎未就绪或生成超时，请检查服务端 CadQuery 环境。"
+	case errors.Is(err, agent.ErrMissingCAD):
+		t.State, t.Detail = domain.Failed, "尚未生成有效的 CAD 实体，请核实所选方案的高度与零件结构。"
+	case errors.Is(err, agent.ErrMissingPlan):
+		t.State, t.Detail = domain.Failed, "没有生成可确认的商品方案。请补充商品目标或规格后再试。"
 	case errors.Is(err, agent.ErrComparison):
 		t.State, t.Detail = domain.Failed, "商品方向与来源未能核对，未生成报告。"
 		if msg.Research != nil && len(msg.Sources) > 0 {

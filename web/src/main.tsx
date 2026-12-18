@@ -76,10 +76,18 @@ function App() {
   const provider = override ?? index.defaultProvider;
   const ai = index.providers[provider] || sessionKeys[provider];
   const [chat, openChat] = useState(false);
-  const [drafts, setDrafts] = useState<Record<number, string>>({});
-  const draft = drafts[page] || "";
-  function write(value: string, stage = page) {
-    setDrafts((old) => ({ ...old, [stage]: value }));
+  const [drafts, setDrafts] = useState<
+    Record<number, { text: string; mode: "chat" | "plan" | "cad" }>
+  >({});
+  const draft = drafts[page]?.text || "";
+  function write(value: string, stage = page, mode?: "chat" | "plan" | "cad") {
+    setDrafts((old) => ({
+      ...old,
+      [stage]: {
+        text: value,
+        mode: mode ?? old[stage]?.mode ?? "chat",
+      },
+    }));
   }
   const [preview, showPreview] = useState<Preview>();
 
@@ -196,9 +204,9 @@ function App() {
         ? preview
         : undefined,
     chatOpen: chat,
-    ask: (q, target = page) => {
+    ask: (q, target = page, mode = "chat") => {
       go(target);
-      if (q) write(q, target);
+      if (q) write(q, target, mode);
       openChat(true);
     },
     ai,
@@ -397,15 +405,12 @@ function App() {
             );
             reload().catch(() => fail("项目已保存，请刷新列表。"));
           }}
-          onReport={(id, move) => {
+          onReport={(id) => {
             focusResearch((old) => ({
               report: id,
               version: (old?.version || 0) + 1,
             }));
-            if (move && page === 0) go(1);
-            if (!move) window.scrollTo(0, 0);
-            if (move)
-              reload().catch(() => fail("报告已保存，刷新项目列表失败。"));
+            window.scrollTo(0, 0);
           }}
           showPreview={showPreview}
           provider={provider}
@@ -418,7 +423,8 @@ function App() {
           on={chat}
           page={page}
           draft={draft}
-          write={write}
+          draftMode={drafts[page]?.mode || "chat"}
+          write={(q, mode) => write(q, page, mode)}
           close={() => openChat(false)}
         />
       )}

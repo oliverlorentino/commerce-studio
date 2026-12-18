@@ -67,12 +67,18 @@ func TestReanalyzeStoredSources(t *testing.T) {
 	if _, err := s.Start(ctx, p.ID, retry, model); err != nil {
 		t.Fatal(err)
 	}
-	result := waitTask(t, s, p.ID, retry.ID, domain.Done)
+	result := waitTask(t, s, p.ID, retry.ID, domain.Pending)
 	if result.ReviewOf != parent.ID || len(result.Result.Options) != 2 || result.Result.Sources[0] != hit.URL {
 		t.Fatal(result)
 	}
 	if _, err := s.Start(ctx, p.ID, retry, model); err != nil {
 		t.Fatal(err)
+	}
+	if _, err = s.Decide(ctx, p.ID, retry.ID, domain.Rejected); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := s.Reports(ctx, p.ID, 0); err != nil || len(rows) != 0 {
+		t.Fatal("rejected report leaked", err)
 	}
 	if len(model.prompts) != 1 {
 		t.Fatal("expected one model call")
@@ -165,8 +171,8 @@ func TestDefaultBudgetAndReanalyzeWithoutReport(t *testing.T) {
 	if _, err := tasks.Start(ctx, p.ID, req, comparisonOnly{prompts: make(chan string, 1)}); err != nil {
 		t.Fatal(err)
 	}
-	saved := waitTask(t, tasks, p.ID, req.ID, domain.Done)
-	if !saved.HasReport() || saved.SearchLimit != 0 {
+	saved := waitTask(t, tasks, p.ID, req.ID, domain.Pending)
+	if saved.HasReport() || !saved.Result.Draft.Report || saved.SearchLimit != 0 {
 		t.Fatal(saved)
 	}
 }

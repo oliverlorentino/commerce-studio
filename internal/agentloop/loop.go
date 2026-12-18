@@ -50,6 +50,9 @@ type Session struct {
 	Limits       Limits
 
 	Observe func(Event) error
+	// Optional output contract. Allow one correction in the same history
+	// without repeating any previous tool calls.
+	CheckAnswer func() error
 }
 
 func (s Session) emit(ctx context.Context, e Event) error {
@@ -73,6 +76,7 @@ func (s Session) Run(ctx context.Context, prompt string) (string, error) {
 	seen := map[string]bool{}
 	used := map[string]int{}
 	remaining := s.Limits.HistoryBytes
+	corrected := false
 	for round := 1; round <= s.Limits.Rounds; round++ {
 		if err := s.emit(ctx, Event{Round: round}); err != nil {
 			return "", err
@@ -106,6 +110,16 @@ func (s Session) Run(ctx context.Context, prompt string) (string, error) {
 		if len(turn.Calls) == 0 {
 			if strings.TrimSpace(turn.Text) == "" {
 				return "", ErrProtocol
+			}
+			if s.CheckAnswer != nil {
+				if err := s.CheckAnswer(); err != nil {
+					if corrected || len(allowed) == 0 || round+1 >= s.Limits.Rounds {
+						return "", err
+					}
+					s.Instructions += "\n" + err.Error()
+					corrected = true
+					continue
+				}
 			}
 			return turn.Text, nil
 		}
@@ -144,7 +158,7 @@ func (s Session) Run(ctx context.Context, prompt string) (string, error) {
 			case tool.OncePerTurn && called[call.Name]:
 				rejected = "本轮已执行过该工具，请先检查返回结果再决定是否追加调用"
 			case !tool.valid(call.Arguments):
-				rejected = "工具参数与定义不符"
+				rejected = Rejection("工具参数与定义不符。" + tool.schemaHint(call.Arguments))
 			default:
 				if err := s.emit(ctx, Event{Round: round, Tool: call.Name}); err != nil {
 					return "", err

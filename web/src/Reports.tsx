@@ -8,7 +8,7 @@ import {
   Globe2,
   Lightbulb,
 } from "lucide-react";
-import type { TaskRecord } from "./useTasks";
+import { type TaskRecord, publishedReport } from "./useTasks";
 import { View, api, day } from "./model";
 import { Modal, Field } from "./ui";
 
@@ -40,12 +40,7 @@ function useReports(project: string, version?: string) {
             "GET",
             ctl.signal,
           );
-          if (
-            !ctl.signal.aborted &&
-            target.Result.Answer &&
-            target.Result.Sources?.length
-          )
-            pin(target);
+          if (!ctl.signal.aborted && publishedReport(target)) pin(target);
         }
         if (ctl.signal.aborted) return;
         setRows((old) => (cursor ? [...old, ...items] : items));
@@ -181,7 +176,7 @@ function sections(t: TaskRecord) {
 }
 
 function Report({ view, t }: { view: View; t: TaskRecord }) {
-  const { p, ask } = view;
+  const { p } = view;
   const { Options, Sources, Answer: text } = t.Result;
   const parts = sections(t);
   const [confirm, setConfirm] = useState("");
@@ -284,14 +279,6 @@ function Report({ view, t }: { view: View; t: TaskRecord }) {
           );
         })}
       </details>
-      {t.State === "pending" && (
-        <button className="outline" onClick={() => ask("")}>
-          {t.Revision === view.project.Revision
-            ? "在助手中核对待确认草稿"
-            : "查看已过期草稿"}
-          <ArrowRight />
-        </button>
-      )}
       {confirm && (
         <DirectionForm
           view={view}

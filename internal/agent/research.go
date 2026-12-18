@@ -26,7 +26,7 @@ func numbered(hits []SearchHit, offset int) []observation {
 func (s *sessionState) searchTool() agentloop.Tool {
 	return agentloop.Tool{
 		Definition:  agentloop.Definition{Name: "web_search", Description: "每轮可检索一条公开商品查询，可与需求更新一起调用。Query 使用目标市场的关键词。返回带 ID 的新来源及剩余预算。", Fields: map[string]string{"Query": "string"}},
-		Enabled:     func(_, _ int) bool { return len(s.queries) < s.limit },
+		Enabled:     func(_, _ int) bool { return !s.repairReport && len(s.queries) < s.limit },
 		OncePerTurn: true, Run: s.lookup}
 }
 

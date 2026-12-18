@@ -3,7 +3,10 @@ package agentloop
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -123,4 +126,27 @@ func (d Definition) valid(raw string) bool {
 		return false
 	}
 	return dec.Decode(new(any)) == io.EOF
+}
+
+// Explain a schema mismatch with the trusted contract only. Never reflect
+// arbitrary argument keys, web snippets or model-provided values into the UI.
+func (d Definition) schemaHint(raw string) string {
+	var args map[string]json.RawMessage
+	if json.Unmarshal([]byte(raw), &args) == nil {
+		for _, field := range slices.Sorted(maps.Keys(d.Items)) {
+			var records []json.RawMessage
+			if json.Unmarshal(args[field], &records) != nil {
+				continue
+			}
+			item := Definition{Fields: d.Items[field]}
+			for i, row := range records {
+				if !item.valid(string(row)) {
+					shape, _ := json.Marshal(item.Fields)
+					return fmt.Sprintf("%s[%d] 的字段与类型必须恰好为 %s，删除额外字段。", field, i, shape)
+				}
+			}
+		}
+	}
+	shape, _ := json.Marshal(d.Fields)
+	return "根对象需要且仅允许 " + string(shape) + "，不能重复字段或填 null。"
 }

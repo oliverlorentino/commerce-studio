@@ -36,7 +36,7 @@ type Request struct {
 const DefaultSearchLimit = 3
 
 func (r Request) AllowsSearch() bool {
-	return r.Mode == "chat" || r.Mode == "search" || r.Mode == "explore"
+	return r.Mode == "chat" || r.Mode == "plan" || r.Mode == "cad" || r.Mode == "search" || r.Mode == "explore"
 }
 
 // Model conversations can use search by default. Local shortcuts and
@@ -94,10 +94,11 @@ type Task struct {
 	Result                Message
 }
 
-// A decision on a draft never withdraws the accompanying research.
+// Done preserves historical reports created before explicit approval.
+// New research enters Pending and is only published after approval.
 func (t Task) HasReport() bool {
 	switch t.State {
-	case Done, Pending, Approved, Rejected, Superseded:
+	case Done, Approved:
 		return len(t.Result.Sources) > 0 && t.Result.Answer != ""
 	}
 	return false
@@ -118,6 +119,9 @@ func (t Task) Decide(p Project, decision State) (Project, error) {
 		return p, ErrStale
 	}
 	d := t.Result.Draft
+	if d.Report && (len(t.Result.Sources) == 0 || t.Result.Answer == "") {
+		return p, ErrInvalid
+	}
 	v := p.Product
 	if b := d.Brief; b != nil {
 		if !b.Ready() || len(d.Evidence)+len(d.Plans) > 0 || d.Design != nil {

@@ -50,6 +50,8 @@ func New(w application.Workspace, c ai.Providers, tasks *application.Tasks, dir 
 	m.HandleFunc("GET /api/projects/{id}/tasks", a.history(a.Tasks.History))
 	m.HandleFunc("GET /api/projects/{id}/tasks/{task}", a.task)
 	m.HandleFunc("GET /api/projects/{id}/tasks/{task}/events", a.events)
+	m.HandleFunc("GET /api/projects/{id}/tasks/{task}/cad/{format}", a.solid)
+	m.HandleFunc("GET /api/projects/{id}/designs/{version}/cad/{format}", a.solid)
 	m.HandleFunc("POST /api/projects/{id}/tasks/{task}/control", a.control)
 	m.HandleFunc("POST /api/projects/{id}/tasks/{task}/cancel", a.cancel)
 	m.HandleFunc("POST /api/projects/{id}/tasks/{task}/decision", a.decide)

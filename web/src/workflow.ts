@@ -1,5 +1,5 @@
 import { pages, Product } from "./model";
-import type { TaskRecord } from "./useTasks";
+import { type TaskRecord, publishedReport } from "./useTasks";
 
 // Derive progress from durable outputs. Opening a stage never completes it.
 export function workflow(p: Product, reports: number) {
@@ -36,7 +36,9 @@ export function workflow(p: Product, reports: number) {
 }
 
 export function taskPage(t: TaskRecord) {
-  if (t.Result.Sources?.length || t.Mode === "explore" || t.Mode === "compare")
+  if (t.Mode === "cad") return 4;
+  if (t.Mode === "plan") return 2;
+  if (publishedReport(t) || t.Mode === "explore" || t.Mode === "compare")
     return 1;
   if (t.Mode === "profit" || t.Mode === "quotes") return 3;
   if (t.Mode === "budget") return 2;

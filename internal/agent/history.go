@@ -20,7 +20,11 @@ type ReportSnapshot struct {
 func RecentReports(rows []domain.Task, provider string, revision int64) []ReportSnapshot {
 	var reports []ReportSnapshot
 	for _, row := range rows {
-		if row.Provider != provider || row.Revision != revision || !row.HasReport() {
+		publishedAt := row.Revision
+		if row.State == domain.Approved {
+			publishedAt++
+		}
+		if row.Provider != provider || publishedAt != revision || !row.HasReport() {
 			continue
 		}
 		reports = append(reports, ReportSnapshot{Seq: row.Seq, Question: clip(row.Question, 500), Answer: clip(row.Result.Answer, 16000), Options: row.Result.Options})

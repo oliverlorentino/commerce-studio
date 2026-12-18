@@ -193,3 +193,83 @@ func TestChatUpdatesRequirementsAndSearchesTogether(t *testing.T) {
 		})
 	}
 }
+
+func TestPlanOutputContract(t *testing.T) {
+	for _, path := range []string{"correct", "clarify", "missing"} {
+		t.Run(path, func(t *testing.T) {
+			rounds := 0
+			m := &scenario{decide: func(in Input) Turn {
+				rounds++
+				if !available(in, "propose_plan") || available(in, reportToolName) {
+					t.Fatal(in.Tools)
+				}
+				if path == "clarify" {
+					return invoke("ask_user", `{"Question":"需要解决什么问题？"}`)
+				}
+				if rounds == 1 {
+					return invoke("web_search", `{"Query":"compact organizer"}`)
+				}
+				if rounds == 2 || path == "missing" {
+					return Turn{Text: "只有讨论，没有草稿"}
+				}
+				if rounds == 3 {
+					if !strings.Contains(in.Instructions, ErrMissingPlan.Error()) || len(in.History) != 1 {
+						t.Fatal("correction lost observations")
+					}
+					return invoke("propose_plan", `{"Name":"折叠收纳架","Width":100,"Depth":60,"Floor":0,"Height":80,"Material":"铝","Process":"冲压","Customization":"刻字","Spec":" "}`)
+				}
+				if rounds == 4 {
+					if len(in.History) != 2 || !strings.Contains(in.History[1].Result, "规格说明") {
+						t.Fatal("missing specification feedback")
+					}
+					return invoke("propose_plan", `{"Name":"折叠收纳架","Width":100,"Depth":60,"Floor":0,"Height":80,"Material":"铝","Process":"冲压","Customization":"刻字","Spec":"待验证稳定性"}`)
+				}
+				return Turn{Text: "请确认草稿"}
+			}}
+			msg, err := Run(t.Context(), m, domain.Product{}, "生成商品方案", "商品方案", "plan")
+			switch path {
+			case "correct":
+				if err != nil || len(m.queries) != 1 || msg.Draft == nil || len(msg.Draft.Plans) != 1 || msg.Draft.Plans[0].Floor != 0 || msg.Draft.Report || len(msg.Sources) > 0 {
+					t.Fatal(msg, err)
+				}
+			case "clarify":
+				if err != nil || msg.Draft != nil || msg.Answer != "需要解决什么问题？" {
+					t.Fatal(msg, err)
+				}
+			case "missing":
+				if !errors.Is(err, ErrMissingPlan) || rounds != 3 || msg.Draft != nil {
+					t.Fatal(msg, err)
+				}
+			}
+		})
+	}
+}
+
+func TestReportCorrectionUsesExistingSourcesAndExactSchema(t *testing.T) {
+	rounds := 0
+	m := &scenario{decide: func(in Input) Turn {
+		rounds++
+		switch rounds {
+		case 1:
+			return invoke("web_search", `{"Query":"engraved stone"}`)
+		case 2:
+			return invoke(reportToolName, `{"Options":[{"Name":"stone","Source":1,"Evidence":"Custom memorial stone","Finding":"engraved","Recommendation":"extra"}],"Recommendation":"sample"}`)
+		case 3:
+			if !strings.Contains(in.History[1].Result, "Options[0]") || strings.Contains(in.History[1].Result, "extra") {
+				t.Fatal(in.History[1].Result)
+			}
+			return Turn{Text: "free text only"}
+		case 4:
+			if available(in, "web_search") {
+				t.Fatal("unexpected search during repair")
+			}
+			return invoke(reportToolName, `{"Options":[{"Name":"stone","Source":1,"Evidence":"Custom memorial stone","Finding":"engraved"}],"Recommendation":"sample"}`)
+		}
+		t.Fatal("unexpected turn")
+		return Turn{}
+	}}
+	msg, err := Run(t.Context(), m, domain.Product{}, "生成报告", "市场调研", "chat")
+	if err != nil || len(m.queries) != 1 || msg.Draft == nil || !msg.Draft.Report || len(msg.Sources) != 1 {
+		t.Fatal(msg, err)
+	}
+}

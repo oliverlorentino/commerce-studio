@@ -662,3 +662,17 @@
   margin: 10px 0;
   display: block;
 }
+
+.composer .plan-intent {
+  margin: 2px 0 8px;
+  font-size: 12px;
+  padding: 4px 9px;
+  color: var(--accent);
+  background: var(--soft);
+  border: 0;
+  min-height: 0;
+}
+.composer .plan-intent svg {
+  width: 13px;
+  height: 13px;
+}

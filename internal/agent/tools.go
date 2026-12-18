@@ -29,10 +29,11 @@ var Tools = []Tool{
 }
 
 type Change struct {
-	Product domain.Product
-	Draft   domain.Proposal
-	Steps   []string
-	Sources []string
+	requireSpec bool
+	Product     domain.Product
+	Draft       domain.Proposal
+	Steps       []string
+	Sources     []string
 }
 
 func (c *Change) AddSource(link string) {
@@ -136,8 +137,22 @@ func (c *Change) proposeEvidence(raw string) (agentloop.Result, error) {
 }
 func (c *Change) proposePlan(raw string) (agentloop.Result, error) {
 	var p domain.Plan
-	if json.Unmarshal([]byte(raw), &p) != nil || strings.TrimSpace(p.Name) == "" || p.Height <= 0 || p.Height > 10000 || len(c.Draft.Plans) >= 3 {
-		return agentloop.Result{}, fmt.Errorf("方案需要名称和有效高度，每次最多 3 项")
+	if json.Unmarshal([]byte(raw), &p) != nil || strings.TrimSpace(p.Name) == "" || len(c.Draft.Plans) >= 3 {
+		return agentloop.Result{}, fmt.Errorf("方案需要名称，每次最多 3 项")
+	}
+	// A full-thickness floor is an unpocketed plate. Use the canonical
+	// representation for a part with no intermediate horizontal floor.
+	if p.Floor == p.Height {
+		p.Floor = 0
+	}
+	if !p.ValidSize() {
+		return agentloop.Result{}, fmt.Errorf("请检查 XYZ 尺寸。底厚 Floor 需在 0 到成品高度之间，实心板或仅有通孔时填 0")
+	}
+	if c.requireSpec && p.Width == 0 {
+		return agentloop.Result{}, fmt.Errorf("请填写有效的外形宽度和进深")
+	}
+	if c.requireSpec && (strings.TrimSpace(p.Material) == "" || strings.TrimSpace(p.Process) == "" || strings.TrimSpace(p.Spec) == "") {
+		return agentloop.Result{}, fmt.Errorf("请补充方案的材质、工艺与规格说明")
 	}
 	for _, list := range [][]domain.Plan{c.Product.Plans, c.Draft.Plans} {
 		for _, old := range list {
@@ -160,6 +175,9 @@ func (c *Change) proposeDesign(raw string) (agentloop.Result, error) {
 	var d domain.Design
 	if n := len(c.Product.Designs); n > 0 {
 		d = c.Product.Designs[n-1]
+	}
+	if d.CAD != nil {
+		return agentloop.Result{}, fmt.Errorf("请使用设计空间的生成 CAD 操作修改参数化实体")
 	}
 	if args.Base == 0 && (args.Label != "" || d.Model == "" && c.Product.Sample == "") {
 		return agentloop.Result{}, fmt.Errorf("刻字或无主体时需要底座")
