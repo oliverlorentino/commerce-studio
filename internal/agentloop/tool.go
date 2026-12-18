@@ -17,10 +17,11 @@ type Definition struct {
 
 type Tool struct {
 	Definition
-	Exclusive bool
-	MaxCalls  int // zero inherits the session limit
-	Enabled   func(round, roundsLeft int) bool
-	Run       func(context.Context, string) (Result, error)
+	Exclusive   bool
+	OncePerTurn bool // permit other tools in the batch but require feedback before repeating this tool
+	MaxCalls    int  // zero inherits the session limit
+	Enabled     func(round, roundsLeft int) bool
+	Run         func(context.Context, string) (Result, error)
 }
 
 type Result struct {

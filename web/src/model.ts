@@ -137,7 +137,7 @@ export interface View {
   p: Product;
   save: (patch: Partial<Product>) => Promise<boolean>;
   go: (page: number) => void;
-  ask: (prompt: string, search?: boolean, target?: number) => void;
+  ask: (prompt: string, target?: number) => void;
   preview?: Preview;
   chatOpen: boolean;
   ai: boolean;

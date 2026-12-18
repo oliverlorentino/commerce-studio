@@ -6,7 +6,6 @@ import {
   ChevronDown,
   CirclePlus,
   Ellipsis,
-  Globe,
   ListChecks,
   ScanSearch,
   Square,
@@ -21,6 +20,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { Provider, providerNames, pages } from "./model";
+import { defaultSearchLimit } from "./useTasks";
 import { Balance } from "./Balance";
 
 type ModelSettings = {
@@ -194,7 +194,7 @@ const actions = [
   [
     ScanSearch,
     "调研并拟方案",
-    "search",
+    "chat",
     "联网查找 2 款同类竞品，按规格整理价格和来源，再据此拟定一个差异化方案，提交草稿供我确认。",
   ],
   [Calculator, "算利润", "profit", "按已保存的成本测算利润"],
@@ -250,7 +250,7 @@ function Actions({ starting, page, ai, busy, run }: ActionProps) {
             </button>
           ))
         : actions.map(([Icon, label, mode, text]) =>
-            mode !== "search" || ai ? (
+            mode !== "chat" || ai ? (
               <button
                 key={mode}
                 type="button"
@@ -259,7 +259,7 @@ function Actions({ starting, page, ai, busy, run }: ActionProps) {
               >
                 <Icon />
                 {label}
-                {mode === "search" && <ArrowUpRight />}
+                {mode === "chat" && <ArrowUpRight />}
               </button>
             ) : null,
           )}
@@ -293,10 +293,6 @@ export function Composer({
   choose,
   draft,
   write,
-  web,
-  limit,
-  setLimit,
-  toggle,
   send,
   canStop,
   cancel,
@@ -308,10 +304,6 @@ export function Composer({
   choose: (p: Provider) => void;
   draft: string;
   write: (value: string) => void;
-  web: boolean;
-  limit: number;
-  setLimit: (v: number) => void;
-  toggle: (on: boolean) => void;
   send: () => void;
   canStop: boolean;
   cancel: () => void;
@@ -336,19 +328,6 @@ export function Composer({
   }, [draft, input]);
   return (
     <div className="composer-wrap">
-      {web && !action.busy && (
-        <label className="search-limit">
-          本次联网
-          <select
-            aria-label="检索上限"
-            value={limit}
-            onChange={(e) => setLimit(Number(e.target.value))}
-          >
-            <option value={1}>最多 1 次</option>
-            <option value={3}>按需检索，最多 3 次</option>
-          </select>
-        </label>
-      )}
       <form
         className="composer"
         onSubmit={(e) => {
@@ -391,18 +370,6 @@ export function Composer({
               />
             )}
           </Menu>
-          <button
-            type="button"
-            title="联网搜索"
-            aria-label="联网搜索"
-            className="chat-icon search-switch"
-            aria-pressed={web}
-            disabled={action.busy}
-            onClick={() => toggle(!web)}
-          >
-            <Globe />
-            {web && "联网"}
-          </button>
           <label className="model-picker">
             <select
               aria-label="模型供应商"
@@ -440,11 +407,7 @@ export function Composer({
       </form>
       <small className="composer-caption">
         {action.ai
-          ? web
-            ? "搜索与模型分析分别计费"
-            : action.starting
-              ? "使用 API 额度 · 可开启联网搜索"
-              : "发送将使用 API 额度"
+          ? `按需联网，每轮最多 ${defaultSearchLimit} 次 · 搜索和模型分别计费`
           : "启用模型后可发送消息"}
       </small>
     </div>

@@ -252,9 +252,12 @@ async function verifyIntake(page, click, fill) {
     const { ID, Mode, Provider, Question, Revision, SearchLimit } = route
       .request()
       .postDataJSON();
-    if (Mode === "search" || Mode === "compare") {
-      const failed = Mode === "search";
-      if (failed) assert.equal(SearchLimit, 1);
+    if (Mode !== "compare") assert.equal(SearchLimit, 3);
+    if (
+      (Mode === "chat" && Question.includes(direction.Research)) ||
+      Mode === "compare"
+    ) {
+      const failed = Mode === "chat";
       if (!failed) retryBody = route.request().postDataJSON();
       const record = {
         ID,
@@ -346,17 +349,18 @@ async function verifyIntake(page, click, fill) {
   });
   await fill("DeepSeek API Key", "sk-fixture");
   await click("本页启用");
-  await click("联网搜索");
-  assert.equal(
+  const checkAutoSearch = async () => {
+    assert.equal(
+      await page.getByRole("button", { name: "联网搜索" }).count(),
+      0,
+    );
+    assert.equal(await page.getByLabel("检索上限").count(), 0);
     await page
-      .getByRole("button", { name: "联网搜索", exact: true })
-      .getAttribute("aria-pressed"),
-    "true",
-  );
-  const searchLimit = page.getByLabel("检索上限");
-  assert.equal(await searchLimit.inputValue(), "3");
-  await searchLimit.selectOption("1");
-  await click("联网搜索");
+      .locator(".composer-caption")
+      .filter({ hasText: "按需联网，每轮最多 3 次" })
+      .waitFor();
+  };
+  await checkAutoSearch();
   await click("从产品想法开始");
   assert.equal(
     await page.getByLabel("提问", { exact: true }).inputValue(),
@@ -426,24 +430,17 @@ async function verifyIntake(page, click, fill) {
       direction.Research,
     ),
   );
-  assert.equal(
-    await page
-      .getByRole("button", { name: "联网搜索", exact: true })
-      .getAttribute("aria-pressed"),
-    "true",
-  );
-  assert.equal(await searchLimit.inputValue(), "3");
   assert.deepEqual(
     tasks.map((t) => t.Mode),
     ["chat", "explore", "chat"],
   );
   assert.equal(tasks[0].State, "approved");
-  await searchLimit.selectOption("1");
+  await checkAutoSearch();
   await click("发送");
   const retry = page.getByRole("button", { name: /仅重新分析/ });
   await retry.waitFor();
   const parentID = tasks[0].ID;
-  assert.equal(tasks[0].Mode, "search");
+  assert.equal(tasks[0].Mode, "chat");
   await retry.click();
   await page
     .locator("aside .answer")

@@ -51,3 +51,35 @@ func TestValidateRequest(t *testing.T) {
 		}
 	}
 }
+
+func TestDefaultSearchScope(t *testing.T) {
+	for _, mode := range []string{"chat", "search", "explore", "compare", "profit", "quotes", "budget"} {
+		r := Request{Mode: mode, Question: "test", ID: "00000000000000000000000000000000", Revision: 1}
+		if mode == "compare" {
+			r.ReviewOf = "11111111111111111111111111111111"
+		}
+		for _, limit := range []int{0, 1, 3, 4} {
+			r.SearchLimit = limit
+			switch mode {
+			case "chat", "search", "explore":
+				if limit > 3 {
+					if r.Validate() == nil {
+						t.Fatal("accepted excessive limit", r)
+					}
+					continue
+				}
+				want := limit
+				if want == 0 {
+					want = 3
+				}
+				if r.Validate() != nil || r.WebBudget() != want {
+					t.Fatal(r)
+				}
+			default:
+				if r.WebBudget() != 0 {
+					t.Fatal("unexpected web budget", r)
+				}
+			}
+		}
+	}
+}

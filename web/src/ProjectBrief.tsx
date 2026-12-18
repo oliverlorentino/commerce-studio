@@ -178,7 +178,7 @@ export function ProjectBrief({
             <button
               className="primary"
               onClick={() => {
-                ask(researchPrompt(p), true, 1);
+                ask(researchPrompt(p), 1);
               }}
             >
               准备联网调研

@@ -17,7 +17,6 @@ export function Research(view: View) {
       p.Direction || p.Idea
         ? researchPrompt(p)
         : "请按当前需求调研不同商品方向，比较价格、使用场景和风险。",
-      true,
     );
   const [index, set] = useState(-1);
   const item = p.Evidence[index];
@@ -142,7 +141,6 @@ export function Research(view: View) {
                         )
                         .join("、")
                   : researchPrompt(p),
-                selected.length === 0,
               )
             }
           >

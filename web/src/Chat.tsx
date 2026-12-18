@@ -24,8 +24,6 @@ export function Chat({
   provider,
   reportCount,
   onReport,
-  web,
-  toggle,
   showPreview,
   choose,
   allowKey,
@@ -43,8 +41,6 @@ export function Chat({
   onReport: (id: string | undefined, move: boolean) => void;
   accept: (v: Project) => void;
   provider: Provider;
-  web: boolean;
-  toggle: (value: boolean) => void;
   showPreview: (v: Preview | undefined) => void;
   choose: (p: Provider) => void;
   allowKey: boolean;
@@ -56,10 +52,6 @@ export function Chat({
   close: () => void;
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
-  const [limit, setLimit] = React.useState(defaultSearchLimit);
-  useEffect(() => {
-    setLimit(defaultSearchLimit);
-  }, [web, provider, page, on]);
   const starting = isStarting(project.Product) && page === 0;
 
   const {
@@ -140,8 +132,7 @@ export function Chat({
     latest,
   );
   function run(mode: string, text: string) {
-    if (mode === "chat" || mode === "search") {
-      toggle(mode === "search");
+    if (mode === "chat") {
       write(text);
       requestAnimationFrame(() => {
         input.current?.focus();
@@ -150,11 +141,7 @@ export function Chat({
     } else send(mode, text);
   }
   async function send(
-    mode = web
-      ? isStarting(project.Product) && page <= 1
-        ? "explore"
-        : "search"
-      : "chat",
+    mode = "chat",
     question = draft,
     stage = mode === "explore" ? pages[1] : pages[page],
     previousLimit?: number,
@@ -167,14 +154,12 @@ export function Chat({
         question,
         stage,
         provider,
-        ["search", "explore"].includes(mode) ? previousLimit || limit : 0,
+        previousLimit || undefined,
       )) &&
       !local &&
       question === draft
     ) {
-      setLimit(defaultSearchLimit);
       write("");
-      if (mode === "search" || mode === "explore") toggle(false);
     }
   }
   async function review(t: TaskRecord, apply: boolean) {
@@ -187,7 +172,6 @@ export function Chat({
     if (draft.Evidence?.length) onReport(undefined, false);
 
     if (draft.Brief) {
-      toggle(false);
       go(reportCount ? 2 : 1);
       close();
       return;
@@ -319,7 +303,9 @@ export function Chat({
                                 ? "补查其他方向"
                                 : "先调研商品方向"}
                             </button>
-                            <small>联网计费 · 最多 {limit} 次</small>
+                            <small>
+                              联网计费 · 最多 {defaultSearchLimit} 次
+                            </small>
                           </div>
                         )
                       ))}
@@ -372,7 +358,7 @@ export function Chat({
                             disabled={busy}
                             onClick={() =>
                               run(
-                                "search",
+                                "chat",
                                 "请沿用已有排除条件，换一批不同的商品形式，比较适用场景和价格。",
                               )
                             }
@@ -477,10 +463,6 @@ export function Chat({
             choose,
             draft,
             write,
-            web,
-            limit,
-            setLimit,
-            toggle,
             send,
             cancel,
           }}
@@ -488,15 +470,13 @@ export function Chat({
           placeholder={
             !ai
               ? "启用密钥后可使用自然语言"
-              : web
-                ? "输入要搜索的问题…"
-                : page <= 1 && conversation?.Result.Options?.length
-                  ? "选一个方向，或继续提问…"
-                  : guiding
-                    ? workingBrief
-                      ? "补充细节，或纠正我的理解…"
-                      : "说说你的产品想法…"
-                    : `询问${pages[page]}相关问题…`
+              : page <= 1 && conversation?.Result.Options?.length
+                ? "选一个方向，或继续提问…"
+                : guiding
+                  ? workingBrief
+                    ? "补充细节，或纠正我的理解…"
+                    : "说说你的产品想法…"
+                  : `询问${pages[page]}相关问题…`
           }
         />
       )}

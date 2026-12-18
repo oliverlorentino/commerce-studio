@@ -129,7 +129,7 @@ func conversationHistory(rows []domain.Task, provider string, revision int64) []
 // The HTTP request owns admission only. After commit the service owns the
 // execution context. A repeated request ID must never start a second model call.
 func (s *Tasks) Start(ctx context.Context, project string, r domain.Request, model agent.Model) (domain.Task, error) {
-	if r.Mode == "search" || r.Mode == "explore" {
+	if r.AllowsSearch() {
 		r.SearchLimit = r.WebBudget()
 	}
 	t := domain.Task{Project: project, Request: r, State: domain.Running, Result: domain.Message{Question: r.Question}}

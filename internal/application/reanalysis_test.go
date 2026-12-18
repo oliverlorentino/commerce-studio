@@ -147,7 +147,7 @@ func (informalResearch) Search(context.Context, string) ([]agent.SearchHit, erro
 func TestDefaultBudgetAndReanalyzeWithoutReport(t *testing.T) {
 	_, tasks, p := setup(t)
 	ctx := t.Context()
-	req := domain.Request{ID: application.NewID(), Revision: p.Revision, Provider: "deepseek", Mode: "search", Stage: "市场调研", Question: "检查销量"}
+	req := domain.Request{ID: application.NewID(), Revision: p.Revision, Provider: "deepseek", Mode: "chat", Stage: "市场调研", Question: "检查销量"}
 	for range 2 {
 		saved, err := tasks.Start(ctx, p.ID, req, informalResearch{})
 		if err != nil || saved.SearchLimit != 3 {

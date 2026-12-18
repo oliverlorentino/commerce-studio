@@ -131,6 +131,7 @@ func (s Session) Run(ctx context.Context, prompt string) (string, error) {
 				exclusive = true
 			}
 		}
+		called := map[string]bool{}
 		for _, call := range turn.Calls {
 			tool, ok := allowed[call.Name]
 			var result Result
@@ -140,12 +141,15 @@ func (s Session) Run(ctx context.Context, prompt string) (string, error) {
 				rejected = "本轮只允许单独请求一个工具，请根据返回结果再决策"
 			case !ok || (tool.MaxCalls > 0 && used[call.Name] >= tool.MaxCalls):
 				rejected = "本轮未授权此工具或已达调用上限"
+			case tool.OncePerTurn && called[call.Name]:
+				rejected = "本轮已执行过该工具，请先检查返回结果再决定是否追加调用"
 			case !tool.valid(call.Arguments):
 				rejected = "工具参数与定义不符"
 			default:
 				if err := s.emit(ctx, Event{Round: round, Tool: call.Name}); err != nil {
 					return "", err
 				}
+				called[call.Name] = true
 				used[call.Name]++
 				result, err = tool.Run(ctx, call.Arguments)
 				if err != nil && !errors.As(err, &rejected) {

@@ -78,18 +78,15 @@ func TestEvaluationExcludeAndResearch(t *testing.T) {
 	}
 }
 
-func TestConsentAndAutonomy(t *testing.T) {
+func TestSearchAvailableButOptional(t *testing.T) {
 	for _, mode := range []string{"chat", "explore", "search"} {
 		m := &scenario{decide: func(in Input) Turn {
-			if available(in, "web_search") != (mode != "chat") || !available(in, "propose_design") || !available(in, "propose_plan") || available(in, "propose_evidence") {
+			if !available(in, "web_search") || !available(in, "propose_design") || !available(in, "propose_plan") || available(in, "propose_evidence") {
 				t.Fatal(in.Tools)
-			}
-			if mode == "chat" && len(in.History) == 0 {
-				return invoke("web_search", `{"Query":"forbidden"}`)
 			}
 			return Turn{Text: "根据现有资料即可回答"}
 		}}
-		msg, err := Run(t.Context(), m, domain.Product{}, "你直接调研吧", "需求梳理", mode)
+		msg, err := Run(t.Context(), m, domain.Product{}, "概括之前的结论", "需求梳理", mode)
 		if err != nil || msg.Answer != "根据现有资料即可回答" || len(m.queries) != 0 || len(msg.Sources) != 0 {
 			t.Fatal(msg, err)
 		}
@@ -145,7 +142,7 @@ func TestReadReportIsScopedAndCannotAuthorizeEvidence(t *testing.T) {
 		t.Fatal(reports)
 	}
 	m := &scenario{decide: func(in Input) Turn {
-		if !available(in, "read_report") || available(in, "web_search") || available(in, "propose_evidence") || available(in, reportToolName) || strings.Contains(in.Prompt, row.Result.Answer) {
+		if !available(in, "read_report") || !available(in, "web_search") || available(in, "propose_evidence") || available(in, reportToolName) || strings.Contains(in.Prompt, row.Result.Answer) {
 			t.Fatal(in)
 		}
 		switch len(in.History) {
@@ -165,5 +162,34 @@ func TestReadReportIsScopedAndCannotAuthorizeEvidence(t *testing.T) {
 	msg, err := Execute(t.Context(), m, domain.Product{}, domain.Request{Mode: "chat", Question: "还有哪些方向"}, Background{Reports: reports}, nil)
 	if err != nil || len(msg.Sources) > 0 || msg.Draft != nil {
 		t.Fatal(err, msg)
+	}
+}
+
+// A small-product follow-up previously rejected both calls as exclusive,
+// leaving neither the user's revised constraints nor any search results.
+func TestChatUpdatesRequirementsAndSearchesTogether(t *testing.T) {
+	for _, mode := range []string{"chat", "explore"} {
+		t.Run(mode, func(t *testing.T) {
+			m := &scenario{decide: func(in Input) Turn {
+				if len(in.History) == 0 {
+					if !available(in, "web_search") || !available(in, "update_requirements") {
+						t.Fatal(in.Tools)
+					}
+					return Turn{Calls: []Call{
+						{Name: "update_requirements", Arguments: `{"Item":"宠物纪念品","Market":"美国","Constraints":"适合创业的小物件","Channel":"","Audience":"","Goal":"","Summary":"","Research":""}`},
+						{Name: "web_search", Arguments: `{"Query":"small memorial gifts"}`},
+						{Name: "web_search", Arguments: `{"Query":"another term"}`},
+					}}
+				}
+				if len(in.History) != 3 || strings.Contains(in.History[0].Result, "未执行") || !strings.Contains(in.History[1].Result, `"Remaining":2`) || !strings.Contains(in.History[2].Result, "未执行") {
+					t.Fatal(in.History)
+				}
+				return Turn{Text: "已整理小件商品的资料"}
+			}}
+			msg, err := Run(t.Context(), m, domain.Product{}, "考虑到创业，商品小一点", "需求梳理", mode)
+			if err != nil || msg.Intake == nil || msg.Intake.Constraints != "适合创业的小物件" || len(m.queries) != 1 || len(msg.Retrieved) != 1 {
+				t.Fatal(msg, err, m.queries)
+			}
+		})
 	}
 }

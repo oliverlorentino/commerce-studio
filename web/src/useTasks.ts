@@ -174,7 +174,9 @@ export function useTasks(
     Question: string,
     Stage: string,
     provider: Provider,
-    SearchLimit = ["search", "explore"].includes(Mode) ? defaultSearchLimit : 0,
+    SearchLimit = ["chat", "search", "explore"].includes(Mode)
+      ? defaultSearchLimit
+      : 0,
     ReviewOf?: string,
   ) {
     if (running || !Question.trim()) return false;

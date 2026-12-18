@@ -57,7 +57,6 @@ function App() {
   const [researchFocus, focusResearch] = useState<View["researchFocus"]>();
   function go(i: number) {
     if (i !== page) {
-      toggleWeb(false);
       setPage(i);
       window.scrollTo(0, 0);
     }
@@ -82,7 +81,6 @@ function App() {
   function write(value: string, stage = page) {
     setDrafts((old) => ({ ...old, [stage]: value }));
   }
-  const [web, toggleWeb] = useState(false);
   const [preview, showPreview] = useState<Preview>();
 
   const [error, fail] = useState("");
@@ -104,7 +102,6 @@ function App() {
     search("");
     archive(arch);
     openChat(false);
-    toggleWeb(false);
     showPreview(undefined);
     focusResearch(undefined);
     setDrafts({});
@@ -166,7 +163,6 @@ function App() {
         setPage(0);
         setDrafts({});
         openChat(true);
-        toggleWeb(false);
         showPreview(undefined);
         focusResearch(undefined);
         archive(false);
@@ -200,9 +196,8 @@ function App() {
         ? preview
         : undefined,
     chatOpen: chat,
-    ask: (q, search = false, target = page) => {
+    ask: (q, target = page) => {
       go(target);
-      toggleWeb(search);
       if (q) write(q, target);
       openChat(true);
     },
@@ -413,8 +408,6 @@ function App() {
               reload().catch(() => fail("报告已保存，刷新项目列表失败。"));
           }}
           showPreview={showPreview}
-          web={web}
-          toggle={toggleWeb}
           provider={provider}
           choose={choose}
           allowKey={!index.providers[provider]}
