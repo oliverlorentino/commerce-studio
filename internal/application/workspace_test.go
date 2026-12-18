@@ -49,3 +49,31 @@ func TestRevisionAndDurability(t *testing.T) {
 		t.Fatal("previous design overwritten")
 	}
 }
+
+func TestDesignAssetOwnershipAndKind(t *testing.T) {
+	db, _, p := setup(t)
+	ctx := t.Context()
+	ws := application.Workspace{Store: db}
+	other, err := ws.Save(ctx, domain.Project{Product: p.Product})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := application.NewID()
+	if err := ws.PutAsset(ctx, p.ID, id, "image/png", []byte("fixture")); err != nil {
+		t.Fatal(err)
+	}
+	d := domain.Design{Name: "D", Height: 40, Base: 50, Image: id}
+	other.Product.Designs = []domain.Design{d}
+	if _, err := ws.Save(ctx, other); err == nil {
+		t.Fatal("accepted foreign asset")
+	}
+	p.Product.Designs = []domain.Design{d}
+	p.Product.Designs[0].Model = id
+	if _, err := ws.Save(ctx, p); !errors.Is(err, domain.ErrInvalid) {
+		t.Fatal("wrong type", err)
+	}
+	p.Product.Designs[0].Model = ""
+	if _, err := ws.Save(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+}

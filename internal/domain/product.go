@@ -9,6 +9,7 @@ import (
 
 var ErrInvalid = errors.New("invalid product")
 var ErrConflict = errors.New("revision conflict")
+var lettering = regexp.MustCompile("^[A-Za-z0-9 ]{0,16}$")
 var ID = regexp.MustCompile("^[0-9a-f]{32}$")
 
 type Evidence struct {
@@ -33,20 +34,47 @@ type Design struct {
 
 type Review struct{ Design, Status, Comment string }
 
+type SearchHit struct{ URL, Title, Excerpt string }
+
+// ResearchInput is a server-owned checkpoint. Do not publish page excerpts
+// as assistant output or feed them into subsequent conversation history.
+type ResearchInput struct {
+	Version  int `json:",omitempty"`
+	Brief    Brief
+	Question string
+	Hits     []SearchHit
+}
+
 type Message struct {
+	Retrieved        []string       `json:",omitempty"` // inspected links, without a published report
+	NoMatches        bool           `json:",omitempty"`
+	Research         *ResearchInput `json:"-"`
+	Options          []string       `json:",omitempty"`
+	Intake           *Brief         `json:",omitempty"`
 	Question, Answer string
 	Steps            []string
 	Sources          []string
 	Draft            *Proposal
 	Decision         string
 }
+
+func (m Message) WorkingBrief() *Brief {
+	if m.Decision == string(Pending) && m.Draft != nil {
+		return m.Draft.Brief
+	}
+	return m.Intake
+}
+
 type Proposal struct {
+	Brief    *Brief `json:",omitempty"`
 	Evidence []Evidence
 	Plans    []Plan
 	Design   *Design
 }
 
 type Product struct {
+	ResearchReport                      string     `json:",omitempty"`
+	Direction                           *Direction `json:",omitempty"`
 	Name, Market, Idea, Channel, Sample string
 	Evidence                            []Evidence
 	Plans                               []Plan
@@ -56,7 +84,6 @@ type Product struct {
 	Costs                               Costs
 	Designs                             []Design
 	Reviews                             []Review
-	Messages                            []Message
 	Archived                            bool
 }
 
@@ -67,6 +94,7 @@ type Project struct {
 }
 
 type Summary struct {
+	Reports                  int
 	ID, Name, Market, Sample string
 	Updated                  int64
 	Archived                 bool
@@ -80,6 +108,12 @@ func (p Product) Validate() error {
 	if p.Choice < -1 || p.Choice >= len(p.Plans) || p.Selected < -1 || p.Selected >= len(p.Quotes) {
 		return ErrInvalid
 	}
+	if p.ResearchReport != "" && (!ID.MatchString(p.ResearchReport) || p.Direction == nil) {
+		return ErrInvalid
+	}
+	if p.Direction != nil && !p.Brief().Ready() {
+		return ErrInvalid
+	}
 	if !p.validReferences() {
 		return ErrInvalid
 	}
@@ -89,7 +123,7 @@ func (p Product) Validate() error {
 		return ErrInvalid
 	}
 	for _, e := range p.Evidence {
-		if e.Name == "" || e.Source == "" || !money(e.Price) {
+		if strings.TrimSpace(e.Name) == "" || strings.TrimSpace(e.Source) == "" || !money(e.Price) {
 			return ErrInvalid
 		}
 	}
@@ -99,12 +133,12 @@ func (p Product) Validate() error {
 		}
 	}
 	for _, q := range p.Quotes {
-		if q.Supplier == "" || !money(q.Price) || q.MOQ < 0 || q.Days < 0 {
+		if strings.TrimSpace(q.Supplier) == "" || q.Days > 1000000 || q.MOQ > 1000000000 || !money(q.Price) || q.MOQ < 0 || q.Days < 0 {
 			return ErrInvalid
 		}
 	}
 	for _, d := range p.Designs {
-		if d.Name == "" || !height(d.Height) || d.Base < 0 || d.Base > 500 || math.IsNaN(d.Base) {
+		if strings.TrimSpace(d.Name) == "" || !lettering.MatchString(d.Label) || !height(d.Height) || d.Base < 0 || d.Base > 500 || math.IsNaN(d.Base) {
 			return ErrInvalid
 		}
 		for _, asset := range []string{d.Model, d.Image} {

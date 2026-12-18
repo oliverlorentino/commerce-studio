@@ -1,15 +1,14 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
-import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
-import { STLExporter } from "three/examples/jsm/exporters/STLExporter.js";
+
 import { FontLoader } from "three/examples/jsm/loaders/FontLoader.js";
 import { TextGeometry } from "three/examples/jsm/geometries/TextGeometry.js";
 import fontData from "three/examples/fonts/helvetiker_regular.typeface.json";
 import { Product, Design, asset } from "./model";
 const font = new FontLoader().parse(fontData);
-export async function source(url: string) {
-  const response = await fetch(url);
+export async function source(url: string, signal?: AbortSignal) {
+  const response = await fetch(url, { signal });
   if (!response.ok) throw Error("读取模型失败");
   const file = await response.arrayBuffer();
   if (new DataView(file).getUint32(0, true) === 0x46546c67) {
@@ -38,10 +37,18 @@ export function modelUrl(id: string, p: Product, d: Design) {
       : "";
 }
 export async function assemble(url: string, d: Design) {
+  const body = url ? await source(url) : undefined;
+  try {
+    return compose(body, d);
+  } catch (error) {
+    if (body) dispose(body);
+    throw error;
+  }
+}
+export function compose(body: THREE.Object3D | undefined, d: Design) {
   const group = new THREE.Group();
-  const base = url ? d.Base : d.Base || 80;
-  if (url) {
-    const body = await source(url);
+  const base = body ? d.Base : d.Base || 80;
+  if (body) {
     const original = new THREE.Box3().setFromObject(body, true);
     const size = original.getSize(new THREE.Vector3());
     if (!Number.isFinite(size.length()) || size.y <= 0)
@@ -154,23 +161,39 @@ export async function exportModel(group: THREE.Group, format: "glb" | "stl") {
   if (format === "stl") {
     copy.rotation.x = Math.PI / 2;
     copy.updateMatrixWorld(true);
+    const { STLExporter } =
+      await import("three/examples/jsm/exporters/STLExporter.js");
     const result = new STLExporter().parse(copy, { binary: true });
     return new Blob([result.buffer as ArrayBuffer], { type: "model/stl" });
   }
   copy.scale.setScalar(0.001);
+  const { GLTFExporter } =
+    await import("three/examples/jsm/exporters/GLTFExporter.js");
   const glb = (await new GLTFExporter().parseAsync(copy, {
     binary: true,
   })) as ArrayBuffer;
   return new Blob([glb], { type: "model/gltf-binary" });
 }
 export function dispose(group: THREE.Object3D) {
+  const resources = new Set<
+    THREE.BufferGeometry | THREE.Material | THREE.Texture
+  >();
   group.traverse((item) => {
-    if (item instanceof THREE.Mesh) {
-      item.geometry.dispose();
-      for (const mat of [item.material].flat()) {
-        mat.map?.dispose();
-        mat.dispose();
-      }
+    if (!(item instanceof THREE.Mesh)) return;
+    resources.add(item.geometry);
+    for (const mat of [item.material].flat()) {
+      resources.add(mat);
+      for (const value of Object.values(mat))
+        if (value instanceof THREE.Texture) resources.add(value);
     }
   });
+  for (const resource of resources) {
+    if (
+      resource instanceof THREE.Texture &&
+      typeof ImageBitmap !== "undefined" &&
+      resource.image instanceof ImageBitmap
+    )
+      resource.image.close();
+    resource.dispose();
+  }
 }

@@ -1,5 +1,5 @@
 import { Chat } from "./Chat";
-import { configureKey } from "./model";
+import { configureKey, Provider, providerNames } from "./model";
 import React, { useEffect, useState, useRef, lazy, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -18,13 +18,14 @@ import {
   PenLine,
 } from "lucide-react";
 import {
+  isStarting,
+  Preview,
   Product,
   Summary,
   Project,
   View,
   api,
   blank,
-  pages,
   normalize,
   day,
 } from "./model";
@@ -33,25 +34,57 @@ import { Research } from "./Research";
 import { Plans } from "./Plans";
 import { Supply } from "./Supply";
 import "./style.css";
+import "./chat.css";
+import { workflow } from "./workflow";
+import { Workflow } from "./Workflow";
+import "./workflow.css";
 const Studio = lazy(() => import("./Studio"));
 const Samples = lazy(() => import("./Samples"));
 const screens = [Overview, Research, Plans, Supply, Studio, Samples];
 interface Index {
   projects: Summary[];
-  ai: boolean;
+  defaultProvider: Provider;
+  providers: Record<Provider, boolean>;
 }
 function App() {
-  const [index, setIndex] = useState<Index>({ projects: [], ai: false });
+  const [index, setIndex] = useState<Index>({
+    projects: [],
+    defaultProvider: "deepseek",
+    providers: { deepseek: false, openai: false },
+  });
   const [project, select] = useState<Project>();
   const [page, setPage] = useState(0);
+  const [researchFocus, focusResearch] = useState<View["researchFocus"]>();
+  function go(i: number) {
+    if (i !== page) {
+      toggleWeb(false);
+      setPage(i);
+      window.scrollTo(0, 0);
+    }
+  }
+  const reportCount =
+    index.projects.find((s) => s.ID === project?.ID)?.Reports || 0;
   const [archived, archive] = useState(false);
   const [list, setList] = useState(false);
   const [query, search] = useState("");
   const [hideNav, collapse] = useState(false);
   const [modal, edit] = useState<"create" | "edit">();
-  const [sessionKey, enable] = useState(false);
+  const [override, choose] = useState<Provider>();
+  const [sessionKeys, enable] = useState<Record<Provider, boolean>>({
+    deepseek: false,
+    openai: false,
+  });
+  const provider = override ?? index.defaultProvider;
+  const ai = index.providers[provider] || sessionKeys[provider];
   const [chat, openChat] = useState(false);
-  const [draft, write] = useState("");
+  const [drafts, setDrafts] = useState<Record<number, string>>({});
+  const draft = drafts[page] || "";
+  function write(value: string, stage = page) {
+    setDrafts((old) => ({ ...old, [stage]: value }));
+  }
+  const [web, toggleWeb] = useState(false);
+  const [preview, showPreview] = useState<Preview>();
+
   const [error, fail] = useState("");
   const [loading, wait] = useState(true);
   const lock = useRef(false);
@@ -71,7 +104,10 @@ function App() {
     search("");
     archive(arch);
     openChat(false);
-    write("");
+    toggleWeb(false);
+    showPreview(undefined);
+    focusResearch(undefined);
+    setDrafts({});
     setPage(0);
     if (!id) {
       select(undefined);
@@ -80,8 +116,20 @@ function App() {
     }
     wait(true);
     try {
-      const next = normalize(await api<Project>("projects/" + id));
-      if (ticket === seq.current) select(next);
+      const [raw, summary] = await Promise.all([
+        api<Project>("projects/" + id),
+        api<Index>("projects"),
+      ]);
+      const next = normalize(raw);
+      if (ticket === seq.current) {
+        select(next);
+        setIndex(summary);
+        const count =
+          summary.projects.find((s) => s.ID === next.ID)?.Reports || 0;
+        setPage(workflow(next.Product, count).current);
+        if (isStarting(next.Product) && !count) openChat(true);
+        window.scrollTo(0, 0);
+      }
     } catch (e) {
       fail(String(e));
     } finally {
@@ -95,6 +143,14 @@ function App() {
     try {
       const old = create ? undefined : project;
       const Product = { ...(old?.Product || blank()), ...patch };
+      if (
+        Product.ResearchReport &&
+        !patch.ResearchReport &&
+        Product.ResearchReport === old?.Product.ResearchReport &&
+        (Product.Direction?.Item !== old.Product.Direction?.Item ||
+          Product.Market !== old.Product.Market)
+      )
+        delete Product.ResearchReport;
       const next = normalize(
         await api<Project>(
           "projects" + (old ? "/" + old.ID : ""),
@@ -108,8 +164,11 @@ function App() {
       edit(undefined);
       if (create) {
         setPage(0);
-        write("");
-        openChat(false);
+        setDrafts({});
+        openChat(true);
+        toggleWeb(false);
+        showPreview(undefined);
+        focusResearch(undefined);
         archive(false);
       }
       await reload().catch(() => fail("项目已保存，请刷新列表。"));
@@ -131,12 +190,24 @@ function App() {
     project,
     p: project.Product,
     save,
-    go: setPage,
-    ask: (q) => {
-      write(q);
+    go,
+    reportCount,
+    researchFocus,
+    preview:
+      preview?.id === project.ID &&
+      preview.revision === project.Revision &&
+      preview.provider === provider
+        ? preview
+        : undefined,
+    chatOpen: chat,
+    ask: (q, search = false, target = page) => {
+      go(target);
+      toggleWeb(search);
+      if (q) write(q, target);
       openChat(true);
     },
-    ai: index.ai || sessionKey,
+    ai,
+    imageAI: index.providers.openai || sessionKeys.openai,
   };
   const Screen = screens[page];
   return (
@@ -185,7 +256,7 @@ function App() {
           <div>
             个人工作区
             <small>
-              {index.ai || sessionKey ? "已配置 OpenAI" : "手动模式"}
+              {ai ? providerNames[provider] + " · 已配置" : "手动模式"}
             </small>
           </div>
         </footer>
@@ -217,7 +288,7 @@ function App() {
             </button>
           )}
         </header>
-        <div className="canvas">
+        <div className={view ? "canvas project-canvas" : "canvas"}>
           {error && !modal && <div role="alert">{error}</div>}
           {loading ? (
             <p>正在加载…</p>
@@ -276,7 +347,7 @@ function App() {
                     <span className="details">
                       <span>
                         <Search />
-                        {x.Evidence} 条调研
+                        {x.Reports || 0} 份报告 · {x.Evidence} 个竞品
                       </span>
                       <span>
                         <Box />
@@ -305,17 +376,7 @@ function App() {
                   编辑项目
                 </button>
               </header>
-              <div className="tabs">
-                {pages.map((label, i) => (
-                  <button
-                    key={label}
-                    className={page === i ? "active" : ""}
-                    onClick={() => setPage(i)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+              <Workflow {...view} page={page} />
               <Suspense fallback={<p>加载设计工具…</p>}>
                 <Screen
                   key={
@@ -333,10 +394,33 @@ function App() {
         <Chat
           key={view.project.ID}
           {...view}
-          allowKey={!index.ai}
+          accept={(next) => {
+            select((old) =>
+              old?.ID === next.ID && next.Revision > old.Revision
+                ? normalize(next)
+                : old,
+            );
+            reload().catch(() => fail("项目已保存，请刷新列表。"));
+          }}
+          onReport={(id, move) => {
+            focusResearch((old) => ({
+              report: id,
+              version: (old?.version || 0) + 1,
+            }));
+            if (move && page === 0) go(1);
+            if (!move) window.scrollTo(0, 0);
+            if (move)
+              reload().catch(() => fail("报告已保存，刷新项目列表失败。"));
+          }}
+          showPreview={showPreview}
+          web={web}
+          toggle={toggleWeb}
+          provider={provider}
+          choose={choose}
+          allowKey={!index.providers[provider]}
           setKey={(value) => {
-            configureKey(value);
-            enable(Boolean(value));
+            configureKey(provider, value);
+            enable((old) => ({ ...old, [provider]: Boolean(value) }));
           }}
           on={chat}
           page={page}
@@ -347,11 +431,12 @@ function App() {
       )}
       {modal && (
         <Modal
-          title={modal === "create" ? "新建产品项目" : "编辑项目"}
+          title={modal === "create" ? "新建项目" : "编辑项目"}
           close={() => edit(undefined)}
         >
           {error && <div role="alert">{error}</div>}
           <ProjectForm
+            key={modal === "edit" ? project?.Revision : "new"}
             initial={modal === "edit" && project ? project.Product : blank()}
             submit={(v) => save(v, modal === "create")}
           />

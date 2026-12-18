@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from "react";
-import { Group } from "three";
+import { Group, Object3D } from "three";
 import { Design, View, api, asset } from "./model";
 import { Field } from "./ui";
 import Viewer from "./Viewer";
-import { assemble, exportModel, dispose, modelUrl } from "./geometry";
+import { source, compose, exportModel, dispose, modelUrl } from "./geometry";
 import { download } from "./download";
-export default function Studio({ project, p, save, ai }: View) {
+export default function Studio({ project, p, save, imageAI }: View) {
   const plan = p.Plans[p.Choice];
   const [version, select] = useState(p.Designs.length - 1);
   const [d, set] = useState<Design>(
@@ -33,27 +33,52 @@ export default function Studio({ project, p, save, ai }: View) {
     d.Base <= 500 &&
     Boolean(d.Base || url) &&
     (!d.Label || d.Base >= 30);
+  const [loaded, setLoaded] = useState<{ url: string; body: Object3D }>();
+  // The source owns geometry and textures. Parameter changes only rebuild
+  // the stand and transform. A URL change disposes the source exactly once.
   useEffect(() => {
-    let live = true,
-      model: Group | undefined;
-    display(undefined);
-    if (!valid) return;
+    setLoaded(undefined);
+    if (!url) return;
+    const controller = new AbortController();
+    let body: Object3D | undefined;
     fail("");
-    const timer = setTimeout(async () => {
+    source(url, controller.signal)
+      .then((item) => {
+        if (controller.signal.aborted) {
+          dispose(item);
+          return;
+        }
+        body = item;
+        setLoaded({ url, body });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted)
+          fail("模型无法读取，请检查文件及内嵌材质。");
+      });
+    return () => {
+      controller.abort();
+      if (body) dispose(body);
+    };
+  }, [url]);
+  useEffect(() => {
+    display(undefined);
+    if (!valid || (url && loaded?.url !== url)) return;
+    const body = url ? loaded?.body : undefined;
+    let model: Group | undefined;
+    const timer = setTimeout(() => {
       try {
-        model = await assemble(url, d);
-        if (live) display(model);
-        else dispose(model);
+        model = compose(body, d);
+        display(model);
       } catch {
-        if (live) fail("模型无法读取，请检查文件及内嵌材质。");
+        fail("模型无法读取，请检查文件及尺寸。");
       }
     }, 180);
     return () => {
-      live = false;
       clearTimeout(timer);
+      body?.removeFromParent();
       if (model) dispose(model);
     };
-  }, [url, d.Height, d.Base, d.Label, valid]);
+  }, [url, loaded, d.Height, d.Base, d.Label, valid]);
   async function process(task: () => Promise<void>) {
     wait(true);
     fail("");
@@ -202,7 +227,7 @@ export default function Studio({ project, p, save, ai }: View) {
             value={d.Note}
             set={(Note) => set({ ...d, Note })}
           />
-          {ai && (
+          {imageAI && (
             <button
               type="button"
               disabled={busy}
@@ -220,7 +245,7 @@ export default function Studio({ project, p, save, ai }: View) {
                 })
               }
             >
-              生成概念图 · 使用 API 额度
+              生成概念图 · 使用 OpenAI 额度
             </button>
           )}
           {error && <small role="alert">{error}</small>}

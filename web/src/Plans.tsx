@@ -20,6 +20,18 @@ export function Plans({ p, save, ask, go }: View) {
   }
   return (
     <>
+      {p.Direction && (
+        <section className="plan-context">
+          <small>已确认的商品方向</small>
+          <h2>{p.Direction.Item}</h2>
+          <p>
+            {[p.Market, p.Direction.Audience, p.Direction.Goal]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+          {p.Direction.Constraints && <small>{p.Direction.Constraints}</small>}
+        </section>
+      )}
       <header>
         <h2>商品规格书</h2>
         <button className="primary" onClick={() => set(true)}>

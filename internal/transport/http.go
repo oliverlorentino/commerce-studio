@@ -14,17 +14,19 @@ import (
 )
 
 type API struct {
+	uploads   chan struct{}
 	Workspace application.Workspace
-	AI        ai.Client
-	slots     chan struct{}
+	AI        ai.Providers
+	Tasks     *application.Tasks
 }
 
-func New(w application.Workspace, c ai.Client, dir string) http.Handler {
-	a := API{w, c, make(chan struct{}, 2)}
+func New(w application.Workspace, c ai.Providers, tasks *application.Tasks, dir string) http.Handler {
+	a := API{Workspace: w, AI: c, Tasks: tasks, uploads: make(chan struct{}, 2)}
 	m := http.NewServeMux()
 	m.HandleFunc("GET /api/projects", func(w http.ResponseWriter, r *http.Request) {
 		list, err := a.Workspace.List(r.Context())
-		respond(w, map[string]any{"projects": list, "ai": c.Key != ""}, err)
+		respond(w, map[string]any{"projects": list, "ai": c.Configured(c.Default), "defaultProvider": c.Default,
+			"providers": map[string]bool{ai.DeepSeek: c.Configured(ai.DeepSeek), ai.OpenAI: c.Configured(ai.OpenAI)}}, err)
 	})
 	m.HandleFunc("GET /api/projects/{id}", func(w http.ResponseWriter, r *http.Request) {
 		p, err := a.Workspace.Load(r.Context(), r.PathValue("id"))
@@ -32,6 +34,7 @@ func New(w application.Workspace, c ai.Client, dir string) http.Handler {
 	})
 	m.HandleFunc("POST /api/projects", a.save)
 	m.HandleFunc("PUT /api/projects/{id}", a.save)
+	m.HandleFunc("POST /api/providers/deepseek/balance", a.balance)
 	m.HandleFunc("POST /api/profit", func(w http.ResponseWriter, r *http.Request) {
 		var v domain.Costs
 		if decode(w, r, &v) {
@@ -41,7 +44,15 @@ func New(w application.Workspace, c ai.Client, dir string) http.Handler {
 	})
 	m.HandleFunc("POST /api/projects/{id}/assets", a.upload)
 	m.HandleFunc("GET /api/projects/{id}/assets/{file}", a.download)
-	m.HandleFunc("POST /api/projects/{id}/assistant", a.assistant)
+	m.HandleFunc("POST /api/projects/{id}/assistant", a.image)
+	m.HandleFunc("POST /api/projects/{id}/tasks", a.start)
+	m.HandleFunc("GET /api/projects/{id}/reports", a.history(a.Tasks.Reports))
+	m.HandleFunc("GET /api/projects/{id}/tasks", a.history(a.Tasks.History))
+	m.HandleFunc("GET /api/projects/{id}/tasks/{task}", a.task)
+	m.HandleFunc("GET /api/projects/{id}/tasks/{task}/events", a.events)
+	m.HandleFunc("POST /api/projects/{id}/tasks/{task}/control", a.control)
+	m.HandleFunc("POST /api/projects/{id}/tasks/{task}/cancel", a.cancel)
+	m.HandleFunc("POST /api/projects/{id}/tasks/{task}/decision", a.decide)
 	m.Handle("GET /", http.FileServer(http.Dir(dir)))
 	protected := http.NewCrossOriginProtection().Handler(m)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -75,8 +86,14 @@ func respond(w http.ResponseWriter, v any, err error) {
 		return
 	}
 	switch {
-	case errors.Is(err, sql.ErrNoRows):
+	case errors.Is(err, sql.ErrNoRows), errors.Is(err, domain.ErrMissing):
 		http.Error(w, "记录不存在", 404)
+	case errors.Is(err, domain.ErrStale):
+		http.Error(w, "项目已变更，草稿已过期，请重新生成。", 409)
+	case errors.Is(err, domain.ErrBusy):
+		http.Error(w, "生成任务繁忙，请稍后再试。", 429)
+	case errors.Is(err, domain.ErrTransition):
+		http.Error(w, "任务状态已变化，请重新查看。", 409)
 	case errors.Is(err, domain.ErrInvalid):
 		http.Error(w, "请检查名称、规格和费用范围", 422)
 	case errors.Is(err, domain.ErrConflict):

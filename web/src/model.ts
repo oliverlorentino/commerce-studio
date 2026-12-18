@@ -1,5 +1,5 @@
 export const pages = [
-  "概览",
+  "需求梳理",
   "市场调研",
   "商品方案",
   "供应链与成本",
@@ -7,6 +7,7 @@ export const pages = [
   "打样验证",
 ];
 export interface Summary {
+  Reports: number;
   ID: string;
   Name: string;
   Market: string;
@@ -63,15 +64,46 @@ export interface Costs {
   Rate: number;
   Target: number;
 }
+export interface Direction {
+  Item: string;
+  Audience: string;
+  Goal: string;
+  Constraints: string;
+  Research: string;
+}
+export interface Brief extends Direction {
+  Market: string;
+  Channel: string;
+  Summary: string;
+}
+export interface Preview {
+  id: string;
+  revision: number;
+  provider: Provider;
+  brief: Brief;
+  pending: boolean;
+  options?: string[];
+}
 export interface Message {
+  NoMatches?: boolean;
+  Retrieved?: string[];
+  Options?: string[];
+  Intake?: Brief;
   Question: string;
   Answer: string;
   Steps?: string[];
   Sources?: string[];
   Decision?: string;
-  Draft?: { Evidence: Evidence[]; Plans: Plan[]; Design?: Design };
+  Draft?: {
+    Brief?: Brief;
+    Evidence: Evidence[];
+    Plans: Plan[];
+    Design?: Design;
+  };
 }
 export interface Product {
+  ResearchReport?: string;
+  Direction?: Direction;
   Name: string;
   Market: string;
   Channel: string;
@@ -85,7 +117,6 @@ export interface Product {
   Costs: Costs;
   Designs: Design[];
   Reviews: { Design: string; Status: string; Comment: string }[];
-  Messages: Message[];
   Archived: boolean;
 }
 export interface Project {
@@ -94,13 +125,23 @@ export interface Project {
   Revision: number;
   Updated: number;
 }
+export type Provider = "deepseek" | "openai";
+export const providerNames: Record<Provider, string> = {
+  deepseek: "DeepSeek",
+  openai: "OpenAI",
+};
 export interface View {
+  reportCount: number;
+  researchFocus?: { report?: string; version: number };
   project: Project;
   p: Product;
   save: (patch: Partial<Product>) => Promise<boolean>;
   go: (page: number) => void;
-  ask: (prompt: string) => void;
+  ask: (prompt: string, search?: boolean, target?: number) => void;
+  preview?: Preview;
+  chatOpen: boolean;
   ai: boolean;
+  imageAI: boolean;
 }
 export function blank(): Product {
   return {
@@ -116,7 +157,6 @@ export function blank(): Product {
     Selected: -1,
     Designs: [],
     Reviews: [],
-    Messages: [],
     Archived: false,
     Costs: {
       Sale: 0,
@@ -137,9 +177,28 @@ export const usd = (c: number) =>
   );
 export const day = (d: number) =>
   new Date(d).toLocaleDateString("zh-CN", { month: "short", day: "numeric" });
-let sessionKey = "";
-export function configureKey(value: string) {
-  sessionKey = value;
+const credentials: Record<Provider, string> = { deepseek: "", openai: "" };
+export function configureKey(provider: Provider, value: string) {
+  credentials[provider] = value;
+}
+function requestBody(path: string, method: string, data: unknown) {
+  if (method !== "POST" || !data || typeof data !== "object") return data;
+  if (path === "providers/deepseek/balance" && credentials.deepseek)
+    return { Credential: credentials.deepseek };
+  const task = data as { Mode?: string; Provider?: Provider };
+  const provider =
+    path.endsWith("/assistant") && task.Mode === "image"
+      ? "openai"
+      : path.endsWith("/tasks") &&
+          (task.Mode === "chat" ||
+            task.Mode === "search" ||
+            task.Mode === "explore" ||
+            task.Mode === "compare")
+        ? task.Provider
+        : undefined;
+  return provider && credentials[provider]
+    ? { ...data, Credential: credentials[provider] }
+    : data;
 }
 export async function api<T>(
   path: string,
@@ -160,13 +219,7 @@ export async function api<T>(
             ? data.type
             : "application/json",
     },
-    body: file
-      ? data
-      : JSON.stringify(
-          path.endsWith("/assistant") && sessionKey
-            ? { ...(data as object), Credential: sessionKey }
-            : data,
-        ),
+    body: file ? data : JSON.stringify(requestBody(path, method, data)),
   });
   if (!r.ok) throw Error((await r.text()).slice(0, 160));
   return r.json();
@@ -182,16 +235,30 @@ export function normalize(row: Project) {
     "Quotes",
     "Designs",
     "Reviews",
-    "Messages",
   ] as const)
     p[k] ??= [];
   return row;
 }
-export function step(p: Product) {
-  if (p.Designs.length && p.Choice < 0) return 5;
-  if (!p.Evidence.length) return 1;
-  if (p.Choice < 0) return 2;
-  if (p.Selected < 0 || !p.Costs.Sale) return 3;
-  if (!p.Designs.length) return 4;
-  return 5;
+export function isStarting(p: Product) {
+  return (
+    !p.Direction &&
+    !p.Idea &&
+    !p.Evidence.length &&
+    !p.Plans.length &&
+    !p.Designs.length &&
+    !p.Quotes.length
+  );
+}
+export function selectDirection(name: string, index: number) {
+  return `我选择第 ${index + 1} 个方向「${name}」，请整理成产品需求。`;
+}
+
+export function researchPrompt(p: Product) {
+  const focus =
+    p.Direction?.Research ||
+    "调查目标市场同类商品的价格、评论痛点和差异化机会。";
+  return (
+    focus +
+    "\n请联网查找 2 款具体竞品，核对规格、价格与来源，整理为待确认的调研记录。没有可靠证据的内容请标明未知。"
+  );
 }
