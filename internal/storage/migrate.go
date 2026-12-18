@@ -20,7 +20,7 @@ func migrate(db *sql.DB) error {
 	if err = tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version > 2 {
+	if version > 3 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if version == 0 {
@@ -32,6 +32,15 @@ func migrate(db *sql.DB) error {
 		if _, err = tx.Exec(`ALTER TABLE tasks ADD COLUMN provider TEXT NOT NULL DEFAULT '';
  UPDATE tasks SET provider='openai' WHERE mode IN ('chat','search');
  PRAGMA user_version=2;`); err != nil {
+			return err
+		}
+	}
+	if version < 3 {
+		if _, err := tx.Exec(`ALTER TABLE tasks ADD COLUMN search_limit INTEGER NOT NULL DEFAULT 0;
+ ALTER TABLE tasks ADD COLUMN durable BOOLEAN NOT NULL DEFAULT FALSE;
+ ALTER TABLE tasks ADD COLUMN paused BOOLEAN NOT NULL DEFAULT FALSE;
+ ALTER TABLE tasks ADD COLUMN control_version INTEGER NOT NULL DEFAULT 0;
+ PRAGMA user_version=3;`); err != nil {
 			return err
 		}
 	}

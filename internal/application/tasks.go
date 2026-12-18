@@ -13,6 +13,8 @@ import (
 )
 
 type TaskStore interface {
+	Control(context.Context, string, string, int64, bool) (domain.Task, error)
+	Events(context.Context, string, string, int64) ([]domain.TaskEvent, error)
 	Reports(context.Context, string, int64, int) ([]domain.Task, error)
 	Load(context.Context, string) (domain.Project, error)
 	BeginTask(context.Context, domain.Task) (domain.Task, error)
@@ -22,7 +24,13 @@ type TaskStore interface {
 	Interrupt(context.Context) error
 }
 
+type Queue interface {
+	Accepts(domain.Request) bool
+	Enqueue(context.Context, domain.Task, domain.Product, agent.Background) (domain.Task, error)
+}
+
 type Tasks struct {
+	Queue   Queue
 	store   TaskStore
 	slots   chan struct{}
 	mu      sync.Mutex
@@ -150,12 +158,15 @@ func (s *Tasks) Start(ctx context.Context, project string, r domain.Request, mod
 	if p.Revision != r.Revision {
 		return t, domain.ErrConflict
 	}
+	t.Created = time.Now().UnixMilli()
+	t.Updated = t.Created
+	if s.Queue != nil && s.Queue.Accepts(r) {
+		return s.Queue.Enqueue(ctx, t, p.Product, background)
+	}
 	release, err := s.Acquire()
 	if err != nil {
 		return t, err
 	}
-	t.Created = time.Now().UnixMilli()
-	t.Updated = t.Created
 	t, err = s.store.BeginTask(ctx, t)
 	if err != nil {
 		release()
@@ -192,6 +203,10 @@ func (s *Tasks) execute(ctx context.Context, t domain.Task, p domain.Product, mo
 		return s.store.Transition(ctx, t, domain.Running, nil)
 	}
 	msg, err := agent.Execute(ctx, model, p, t.Request, background, progress)
+	t = Complete(ctx, t, msg, err)
+}
+
+func Complete(ctx context.Context, t domain.Task, msg domain.Message, err error) domain.Task {
 	switch {
 	case errors.Is(ctx.Err(), context.Canceled):
 		t.State, t.Detail = domain.Interrupted, "服务停止，任务已中断。"
@@ -221,6 +236,7 @@ func (s *Tasks) execute(ctx context.Context, t domain.Task, p domain.Product, mo
 			t.State = domain.Pending
 		}
 	}
+	return t
 }
 
 func (s *Tasks) finish(t domain.Task) {
@@ -305,4 +321,11 @@ func (s *Tasks) Decide(ctx context.Context, project, id string, decision domain.
 		}
 	}
 	return next, err
+}
+
+func (s *Tasks) Control(ctx context.Context, p, id string, v int64, paused bool) (domain.Task, error) {
+	return s.store.Control(ctx, p, id, v, paused)
+}
+func (s *Tasks) Events(ctx context.Context, p, id string, after int64) ([]domain.TaskEvent, error) {
+	return s.store.Events(ctx, p, id, after)
 }

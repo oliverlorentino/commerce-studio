@@ -20,13 +20,20 @@ func (m *explorationFixture) Interpret(_ context.Context, prompt string) (Interp
 	m.intake = prompt
 	return m.reply, nil
 }
-func (m *explorationFixture) Next(_ context.Context, prompt string, _ []Call, web bool) (Turn, error) {
-	if !web {
+func (m *explorationFixture) Next(_ context.Context, in Input) (Turn, error) {
+	if !in.Required {
 		return Turn{}, errors.New("unexpected business tool loop")
 	}
+	m.query = in.Prompt
+	return searchTurn(in.History), nil
+}
+func (m *explorationFixture) Search(context.Context, string) ([]SearchHit, error) {
 	m.searches++
-	m.query = prompt
-	return Turn{Text: "public material", Sources: m.sources}, nil
+	var hits []SearchHit
+	for _, s := range m.sources {
+		hits = append(hits, SearchHit{URL: s, Excerpt: "public material"})
+	}
+	return hits, nil
 }
 func (m *explorationFixture) Compare(_ context.Context, prompt string) (Comparison, error) {
 	m.comparison = prompt

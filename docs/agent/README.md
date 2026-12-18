@@ -1,6 +1,6 @@
 # RFC 001 · Commerce Studio 的通用 Agent 运行时
 
-**状态为提案，待评审。** 对照基线为 [463a882](https://github.com/oliverlorentino/commerce-studio/tree/463a882)。本文规定目标行为。当前服务仍使用原来的 Go 任务执行器。
+**部分落地，参见 [运行时 V1](runtime-v1.md)。** 对照基线为 [463a882](https://github.com/oliverlorentino/commerce-studio/tree/463a882)。本文规定目标行为。当前可选用 PostgreSQL 和 Temporal，未启用时继续使用进程内执行器。
 
 **建议采用一个可恢复的任务循环，六种阶段策略，按权限隔离的多个执行上下文。** 用户看见一个项目助手。每次任务有自己的目标、输入版本、权限和预算。模型可以根据新证据改变下一步计划，只有服务端能决定操作能否执行、证据是否够用、成果能否生效。
 

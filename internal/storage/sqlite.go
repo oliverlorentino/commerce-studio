@@ -9,12 +9,15 @@ import (
 	"github.com/oliverlorentino/commerce-studio/internal/domain"
 )
 
-type SQLite struct{ *sql.DB }
+type Store struct {
+	*sql.DB
+	pg bool
+}
 
-func Open(path string) (SQLite, error) {
+func Open(path string) (Store, error) {
 	db, err := sql.Open("sqlite3", path+"?_journal_mode=WAL&_busy_timeout=5000&_foreign_keys=on&_synchronous=FULL&_txlock=immediate")
 	if err != nil {
-		return SQLite{}, err
+		return Store{}, err
 	}
 	db.SetMaxOpenConns(6)
 	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY, revision INTEGER NOT NULL, updated INTEGER NOT NULL, body BLOB NOT NULL, summary BLOB NOT NULL);
@@ -26,11 +29,15 @@ func Open(path string) (SQLite, error) {
 	if err != nil {
 		db.Close()
 	}
-	return SQLite{db}, err
+	return Store{DB: db}, err
 }
 
-func (db SQLite) List(ctx context.Context) ([]domain.Summary, error) {
-	rows, err := db.QueryContext(ctx, `SELECT summary, (SELECT COUNT(*) FROM tasks WHERE project=projects.id AND `+reportPredicate+`) FROM projects ORDER BY updated DESC,rowid DESC`)
+func (db Store) List(ctx context.Context) ([]domain.Summary, error) {
+	order := "updated DESC,rowid DESC"
+	if db.pg {
+		order = "updated DESC,ordinal DESC"
+	}
+	rows, err := db.QueryContext(ctx, `SELECT summary, (SELECT COUNT(*) FROM tasks WHERE project=projects.id AND `+db.reportFilter()+`) FROM projects ORDER BY `+order)
 	if err != nil {
 		return nil, err
 	}
@@ -52,17 +59,17 @@ func (db SQLite) List(ctx context.Context) ([]domain.Summary, error) {
 	return out, rows.Err()
 }
 
-func (db SQLite) Load(ctx context.Context, id string) (domain.Project, error) {
+func (db Store) Load(ctx context.Context, id string) (domain.Project, error) {
 	p := domain.Project{ID: id}
 	var raw []byte
-	if err := db.QueryRowContext(ctx, "SELECT revision,updated,body FROM projects WHERE id=?", id).Scan(&p.Revision, &p.Updated, &raw); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT revision,updated,body FROM projects WHERE id=$1", id).Scan(&p.Revision, &p.Updated, &raw); err != nil {
 		return p, err
 	}
 	err := json.Unmarshal(raw, &p.Product)
 	return p, err
 }
 
-func (db SQLite) Store(ctx context.Context, p domain.Project) error {
+func (db Store) Store(ctx context.Context, p domain.Project) error {
 	return store(ctx, db, p)
 }
 
@@ -84,10 +91,10 @@ func store(ctx context.Context, db executor, p domain.Project) error {
 		return err
 	}
 	if p.Revision == 1 {
-		_, err = db.ExecContext(ctx, "INSERT INTO projects VALUES(?,?,?,?,?)", p.ID, 1, p.Updated, body, summary)
+		_, err = db.ExecContext(ctx, "INSERT INTO projects(id,revision,updated,body,summary) VALUES($1,$2,$3,$4,$5)", p.ID, 1, p.Updated, body, summary)
 		return err
 	}
-	result, err := db.ExecContext(ctx, "UPDATE projects SET revision=?,updated=?,body=?,summary=? WHERE id=? AND revision=?", p.Revision, p.Updated, body, summary, p.ID, p.Revision-1)
+	result, err := db.ExecContext(ctx, "UPDATE projects SET revision=$1,updated=$2,body=$3,summary=$4 WHERE id=$5 AND revision=$6", p.Revision, p.Updated, body, summary, p.ID, p.Revision-1)
 	if err != nil {
 		return err
 	}
@@ -101,20 +108,20 @@ func store(ctx context.Context, db executor, p domain.Project) error {
 	return nil
 }
 
-func (db SQLite) PutAsset(ctx context.Context, project, id, mime string, data []byte) error {
-	_, err := db.ExecContext(ctx, "INSERT INTO assets VALUES(?,?,?,?)", id, project, mime, data)
+func (db Store) PutAsset(ctx context.Context, project, id, mime string, data []byte) error {
+	_, err := db.ExecContext(ctx, "INSERT INTO assets VALUES($1,$2,$3,$4)", id, project, mime, data)
 	return err
 }
 
-func (db SQLite) Asset(ctx context.Context, project, id string) (string, []byte, error) {
+func (db Store) Asset(ctx context.Context, project, id string) (string, []byte, error) {
 	var mime string
 	var data []byte
-	err := db.QueryRowContext(ctx, "SELECT mime,body FROM assets WHERE id=? AND project=?", id, project).Scan(&mime, &data)
+	err := db.QueryRowContext(ctx, "SELECT mime,body FROM assets WHERE id=$1 AND project=$2", id, project).Scan(&mime, &data)
 	return mime, data, err
 }
 
-func (db SQLite) AssetType(ctx context.Context, project, id string) (string, error) {
+func (db Store) AssetType(ctx context.Context, project, id string) (string, error) {
 	var mime string
-	err := db.QueryRowContext(ctx, "SELECT mime FROM assets WHERE project=? AND id=?", project, id).Scan(&mime)
+	err := db.QueryRowContext(ctx, "SELECT mime FROM assets WHERE project=$1 AND id=$2", project, id).Scan(&mime)
 	return mime, err
 }

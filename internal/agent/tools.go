@@ -3,12 +3,14 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/url"
 	"regexp"
 	"strings"
 
+	"github.com/oliverlorentino/commerce-studio/internal/agentloop"
 	"github.com/oliverlorentino/commerce-studio/internal/domain"
 )
 
@@ -174,4 +176,41 @@ func (c *Change) proposeDesign(raw string) (string, error) {
 	}
 	c.Draft.Design = &d
 	return c.proposed("准备模型参数 · " + d.Name)
+}
+
+// Enforce capabilities in the executor as well as the prompt. The research
+// subtask owns web access. The business loop can only consume selected facts.
+func (c *Change) permitted(name, stage, mode string) bool {
+	switch name {
+	case "calculate_profit", "compare_quotes":
+		return true
+	case "propose_evidence":
+		return len(c.Sources) > 0
+	case "propose_plan":
+		return mode == "search" || stage == "商品方案" || stage == "供应链与成本" || stage == "设计空间"
+	case "propose_design":
+		return stage == "设计空间"
+	default:
+		return false
+	}
+}
+
+func (c *Change) bind(stage, mode string) []agentloop.Tool {
+	var out []agentloop.Tool
+	for _, t := range Tools {
+		if !c.permitted(t.Name, stage, mode) {
+			continue
+		}
+		out = append(out, agentloop.Tool{
+			Definition: agentloop.Definition{Name: t.Name, Description: t.Description, Fields: t.Fields},
+			Run: func(_ context.Context, raw string) (agentloop.Result, error) {
+				output, err := t.handle(c, raw)
+				if err != nil {
+					return agentloop.Result{}, agentloop.Rejection(err.Error())
+				}
+				return agentloop.Result{Output: output, Step: c.Steps[len(c.Steps)-1]}, nil
+			},
+		})
+	}
+	return out
 }

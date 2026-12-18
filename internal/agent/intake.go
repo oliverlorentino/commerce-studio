@@ -109,7 +109,7 @@ func interpret(ctx context.Context, model Model, p domain.Product, r domain.Requ
 			return msg, true, nil
 		}
 		if requested {
-			research, err := explore(ctx, model, b, question, progress)
+			research, err := explore(ctx, model, b, question, r.SearchLimit, progress)
 			return research, true, err
 		}
 		switch {
@@ -143,7 +143,7 @@ func interpret(ctx context.Context, model Model, p domain.Product, r domain.Requ
 	if !b.Ready() {
 		return msg, true, ErrInterpretation
 	}
-	msg.Answer = "我把你的想法整理成了这份需求。你可以直接补充或纠正，也可以确认后写入概览。"
+	msg.Answer = "我把你的想法整理成了这份需求。你可以直接补充或纠正，也可以确认后写入项目需求。"
 	msg.Draft = &domain.Proposal{Brief: &b}
 	msg.Decision = string(domain.Pending)
 	return msg, true, nil

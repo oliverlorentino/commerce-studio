@@ -1,0 +1,223 @@
+package durable
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/oliverlorentino/commerce-studio/internal/agent"
+	"github.com/oliverlorentino/commerce-studio/internal/application"
+	"github.com/oliverlorentino/commerce-studio/internal/domain"
+	"github.com/oliverlorentino/commerce-studio/internal/storage"
+	"go.temporal.io/sdk/client"
+)
+
+func check(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+func database(t *testing.T) storage.Store {
+	dsn := os.Getenv("STUDIO_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set STUDIO_TEST_DATABASE_URL to a PostgreSQL test database (keyword DSN)")
+	}
+	base, err := sql.Open("pgx", dsn)
+	check(t, err)
+	name := fmt.Sprintf("test_%d", time.Now().UnixNano())
+	_, err = base.Exec("CREATE SCHEMA " + name)
+	check(t, err)
+	t.Cleanup(func() { defer base.Close(); _, err := base.Exec("DROP SCHEMA " + name + " CASCADE"); check(t, err) })
+	db, err := storage.OpenPostgres(t.Context(), dsn+" search_path="+name)
+	check(t, err)
+	t.Cleanup(func() { db.Close() })
+	return db
+}
+
+type fixture struct {
+	agent.Model
+	calls, searches atomic.Int32
+}
+
+func (f *fixture) Next(ctx context.Context, in agent.Input) (agent.Turn, error) {
+	f.calls.Add(1)
+	if !in.Required {
+		if !strings.Contains(in.Prompt, "second offer") || strings.Contains(in.Prompt, "first offer") {
+			return agent.Turn{}, errors.New("wrong selection")
+		}
+		return agent.Turn{Text: "verified"}, nil
+	}
+	c := agent.Call{ID: "first", Name: "web_search", Arguments: `{"Query":"lamp"}`}
+	switch len(in.History) {
+	case 1:
+		if !strings.Contains(in.History[0].Result, "first offer") {
+			return agent.Turn{}, errors.New("missing observation")
+		}
+		c = agent.Call{ID: "next", Name: "web_search", Arguments: `{"Query":"lamp price"}`}
+	case 2:
+		if len(in.Tools) != 1 || in.Tools[0].Name != "finish_research" {
+			return agent.Turn{}, errors.New("budget exceeded")
+		}
+		c = agent.Call{ID: "finish", Name: "finish_research", Arguments: `{"IDs":[2]}`}
+	}
+	return agent.Turn{Calls: []agent.Call{c}}, nil
+}
+func (f *fixture) Search(_ context.Context, q string) ([]agent.SearchHit, error) {
+	f.searches.Add(1)
+	if q == "lamp" {
+		return []agent.SearchHit{{URL: "https://example.org/a", Excerpt: "first offer"}}, nil
+	}
+	return []agent.SearchHit{{URL: "https://example.org/b", Excerpt: "second offer"}}, nil
+}
+func setup(t *testing.T) (Runner, *fixture, *application.Tasks, Job) {
+	db := database(t)
+	ctx := t.Context()
+	model := &fixture{}
+	r := Runner{DB: db, Resolve: func(string) (agent.Model, error) { return model, nil }}
+	j := Job{strings.Repeat("a", 32), strings.Repeat("b", 32)}
+	check(t, db.Store(ctx, domain.Project{ID: j.Project, Revision: 1, Product: domain.Product{Name: "desk lamp"}}))
+	tasks, err := application.NewTasks(ctx, db, 1)
+	check(t, err)
+	t.Cleanup(tasks.Close)
+	tasks.Queue = r
+	req := domain.Request{ID: j.ID, Revision: 1, Mode: "search", Question: "find price", Provider: "deepseek", Stage: "市场调研", SearchLimit: 2}
+	for range 2 {
+		task, err := tasks.Start(ctx, j.Project, req, model)
+		check(t, err)
+		if !task.Durable {
+			t.Fatal("task not durable")
+		}
+	}
+	return r, model, tasks, j
+}
+
+func TestPauseReplayAndSearch(t *testing.T) {
+	ctx := t.Context()
+	r, m, tasks, j := setup(t)
+	advance := func(want outcome) {
+		t.Helper()
+		got, err := r.Advance(ctx, j)
+		check(t, err)
+		if got != want {
+			task, _ := tasks.Get(ctx, j.Project, j.ID)
+			t.Fatalf("%s want %s: %s", got, want, task.Detail)
+		}
+	}
+	advance(again)
+	_, err := tasks.Control(ctx, j.Project, j.ID, 0, true)
+	check(t, err)
+	advance(wait)
+	if _, err := tasks.Control(ctx, j.Project, j.ID, 0, false); !errors.Is(err, domain.ErrTransition) {
+		t.Fatal("accepted stale control", err)
+	}
+	_, err = tasks.Control(ctx, j.Project, j.ID, 1, false)
+	check(t, err)
+	for range 4 {
+		advance(again)
+	}
+	advance(done)
+	advance(done)
+	reports, err := tasks.Reports(ctx, j.Project, 0)
+	check(t, err)
+	if len(reports) != 1 || reports[0].Result.Answer != "verified" || m.calls.Load() != 4 || m.searches.Load() != 2 {
+		t.Fatal("replay failed", reports, m.calls.Load(), m.searches.Load())
+	}
+	events, err := tasks.Events(ctx, j.Project, j.ID, 0)
+	check(t, err)
+	last := events[len(events)-1]
+	more, err := tasks.Events(ctx, j.Project, j.ID, last.Seq-1)
+	check(t, err)
+	if last.State != domain.Done || len(more) != 1 {
+		t.Fatal(events)
+	}
+}
+func TestMissingReceipt(t *testing.T) {
+	ctx := t.Context()
+	r, m, tasks, j := setup(t)
+	_, err := r.Advance(ctx, j)
+	check(t, err)
+	_, err = r.DB.Exec("UPDATE operations SET state='dispatching',response=NULL")
+	check(t, err)
+	_, err = r.Advance(ctx, j)
+	check(t, err)
+	task, err := tasks.Get(ctx, j.Project, j.ID)
+	check(t, err)
+	if m.calls.Load() != 1 || m.searches.Load() != 0 || task.State != domain.Interrupted {
+		t.Fatal("ambiguous operation retried", task)
+	}
+}
+func TestOutboxRestart(t *testing.T) {
+	addr := os.Getenv("STUDIO_TEST_TEMPORAL_ADDR")
+	if addr == "" {
+		t.Skip("set STUDIO_TEST_TEMPORAL_ADDR to a dev Temporal server")
+	}
+	r, m, tasks, j := setup(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	c, err := client.DialContext(ctx, client.Options{HostPort: addr})
+	check(t, err)
+	defer c.Close()
+	queue := fmt.Sprintf("commerce-test-%d", time.Now().UnixNano())
+	d, err := r.DB.Claim(ctx)
+	check(t, err)
+	check(t, deliver(ctx, c, queue, d))
+	// Lost start acknowledgement. Let another relay recover the expired lease.
+	_, err = r.DB.Exec("UPDATE outbox SET due_at=now()")
+	check(t, err)
+	d, err = r.DB.Claim(ctx)
+	check(t, err)
+	check(t, deliver(ctx, c, queue, d))
+	check(t, r.DB.Ack(ctx, d.ID))
+	_, err = tasks.Control(ctx, j.Project, j.ID, 0, true)
+	check(t, err)
+	stop, err := r.serve(ctx, c, queue)
+	check(t, err)
+	defer stop()
+	_, err = tasks.Control(ctx, j.Project, j.ID, 1, false)
+	check(t, err)
+	check(t, c.GetWorkflow(ctx, queue+"-"+j.ID, "").Get(ctx, nil))
+	task, err := tasks.Get(ctx, j.Project, j.ID)
+	check(t, err)
+	if m.calls.Load() != 4 || m.searches.Load() != 2 || task.State != domain.Done {
+		t.Fatal("unexpected workflow result", task)
+	}
+}
+
+func TestReconcileMissingAndTerminated(t *testing.T) {
+	addr := os.Getenv("STUDIO_TEST_TEMPORAL_ADDR")
+	if addr == "" {
+		t.Skip("set STUDIO_TEST_TEMPORAL_ADDR to a dev Temporal server")
+	}
+	r, m, tasks, j := setup(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	c, err := client.DialContext(ctx, client.Options{HostPort: addr})
+	check(t, err)
+	defer c.Close()
+	queue := fmt.Sprintf("reconcile-%d", time.Now().UnixNano())
+	d, err := r.DB.Claim(ctx)
+	check(t, err)
+	// A restored database says the workflow started but the server has no record.
+	check(t, r.DB.Ack(ctx, d.ID))
+	_, err = r.DB.Exec("UPDATE outbox SET due_at=now()")
+	check(t, err)
+	d, err = r.DB.Probe(ctx)
+	check(t, err)
+	check(t, r.reconcile(ctx, c, queue, d))
+	id := queue + "-" + j.ID
+	check(t, inspect(ctx, c, queue, id))
+	check(t, c.TerminateWorkflow(ctx, id, "", "operator stop"))
+	check(t, r.reconcile(ctx, c, queue, d))
+	task, err := tasks.Get(ctx, j.Project, j.ID)
+	check(t, err)
+	if task.State != domain.Interrupted || m.calls.Load() != 0 {
+		t.Fatal("revived terminated task", task.State)
+	}
+}

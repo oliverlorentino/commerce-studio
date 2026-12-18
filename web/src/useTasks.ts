@@ -20,6 +20,9 @@ export interface TaskRecord {
     | "approved"
     | "rejected"
     | "superseded";
+  Durable: boolean;
+  ControlVersion: number;
+  Paused: boolean;
   Detail: string;
   Result: Message;
 }
@@ -51,6 +54,57 @@ export function useTasks(
     if (working) return;
     const ctl = new AbortController();
     let timer: number;
+    let stream: EventSource | undefined;
+    function subscribe(task: TaskRecord) {
+      if (!task.Durable || !window.EventSource) {
+        timer = window.setTimeout(() => sync(task.ID), 850);
+        return;
+      }
+      const events = new EventSource(
+        "/api/" + path + "/" + task.ID + "/events",
+      );
+      stream = events;
+      // If an intermediary buffers SSE, fall back to a task read.
+      const fallback = () => {
+        events.close();
+        clearTimeout(timer);
+        if (!ctl.signal.aborted)
+          timer = window.setTimeout(() => sync(task.ID), 850);
+      };
+      const watch = () => {
+        clearTimeout(timer);
+        timer = window.setTimeout(fallback, 22000);
+      };
+      watch();
+      events.addEventListener("heartbeat", watch);
+      // EventSource reconnects using Last-Event-ID on transient failures.
+      events.onerror = () => {
+        if (events.readyState === EventSource.CLOSED) fallback();
+      };
+      events.onmessage = ({ data }) => {
+        if (ctl.signal.aborted) return;
+        watch();
+        const event = JSON.parse(data);
+        if (event.State !== "running") {
+          events.close();
+          clearTimeout(timer);
+          void sync(task.ID);
+          return;
+        }
+        setRows((old) =>
+          old.map((t) =>
+            t.ID === task.ID && t.ControlVersion <= event.ControlVersion
+              ? {
+                  ...t,
+                  Detail: event.Detail,
+                  Paused: event.Paused,
+                  ControlVersion: event.ControlVersion,
+                }
+              : t,
+          ),
+        );
+      };
+    }
     async function sync(id?: string) {
       try {
         if (id) {
@@ -80,7 +134,7 @@ export function useTasks(
         setMore(latest.length === 20);
         setRows(latest.reverse());
         const active = latest.find((t) => t.State === "running");
-        if (active) timer = window.setTimeout(() => sync(active.ID), 850);
+        if (active) subscribe(active);
       } catch {
         if (ctl.signal.aborted) return;
         disconnect(true);
@@ -90,6 +144,7 @@ export function useTasks(
     sync();
     return () => {
       ctl.abort();
+      stream?.close();
       clearTimeout(timer);
     };
   }, [path, open, working, reload]);
@@ -114,6 +169,7 @@ export function useTasks(
     Question: string,
     Stage: string,
     provider: Provider,
+    SearchLimit = 1,
   ) {
     if (running || !Question.trim()) return false;
     return action(async () => {
@@ -122,6 +178,7 @@ export function useTasks(
       const body = {
         ID,
         Mode,
+        SearchLimit,
         Provider:
           Mode === "chat" || Mode === "search" || Mode === "explore"
             ? provider
@@ -139,6 +196,15 @@ export function useTasks(
         });
       });
       setRows((old) => [...old.filter((x) => x.ID !== result.ID), result]);
+    });
+  }
+  function pause(t: TaskRecord) {
+    return action(async () => {
+      const result = await api<TaskRecord>(path + "/" + t.ID + "/control", {
+        Paused: !t.Paused,
+        ControlVersion: t.ControlVersion,
+      });
+      setRows((old) => old.map((row) => (row.ID === t.ID ? result : row)));
     });
   }
   function cancel() {
@@ -195,6 +261,7 @@ export function useTasks(
     error,
     start,
     cancel,
+    pause,
     decide,
     retryConnection: () => refresh((n) => n + 1),
   };

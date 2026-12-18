@@ -637,3 +637,26 @@
   justify-content: space-between;
   overflow-wrap: anywhere;
 }
+.search-limit {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  color: var(--secondary);
+  margin: 0 6px 9px;
+}
+.search-limit select,
+.chat-progress button {
+  font: inherit;
+  border: 0;
+  color: var(--accent);
+  background: var(--soft);
+  border-radius: 9px;
+  padding: 5px 9px;
+  width: auto;
+  flex: none;
+  cursor: pointer;
+}
+.chat-progress button {
+  margin-left: auto;
+}

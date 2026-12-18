@@ -19,6 +19,9 @@ test("isolated project workflow", { timeout: 60000 }, async (t) => {
       OPENAI_API_KEY: "",
       DEEPSEEK_API_KEY: "",
       STUDIO_AI_PROVIDER: "",
+      STUDIO_DATABASE_URL: "",
+      STUDIO_TEMPORAL_ADDR: "",
+      STUDIO_IMPORT_SQLITE: "",
     },
   });
   const stopped = once(server, "exit");
@@ -179,7 +182,7 @@ test("isolated project workflow", { timeout: 60000 }, async (t) => {
   await click("打样验证");
   await fill("反馈、实际费用与交期", "待改进");
   await click("记录反馈");
-  await page.getByText("待改进").waitFor();
+  await page.getByRole("paragraph").filter({ hasText: "待改进" }).waitFor();
   await page.reload();
   await page.locator(".card").filter({ hasText: "杯垫实验" }).click();
   await click("项目助手");
@@ -244,12 +247,13 @@ async function verifyIntake(page, click, fill) {
   await page.route(path, async (route) => {
     if (route.request().method() === "GET")
       return route.fulfill({ json: tasks });
-    const { ID, Mode, Provider, Question, Revision } = route
+    const { ID, Mode, Provider, Question, Revision, SearchLimit } = route
       .request()
       .postDataJSON();
     const first = !tasks.length;
     if (Mode === "explore") {
       const record = {
+        SearchLimit,
         ID,
         Mode,
         Provider,
@@ -323,6 +327,9 @@ async function verifyIntake(page, click, fill) {
       .getAttribute("aria-pressed"),
     "true",
   );
+  const searchLimit = page.getByLabel("检索上限");
+  assert.equal(await searchLimit.inputValue(), "1");
+  await searchLimit.selectOption("3");
   await click("联网搜索");
   await click("从产品想法开始");
   assert.equal(
@@ -360,6 +367,7 @@ async function verifyIntake(page, click, fill) {
   await page.keyboard.press("Escape");
   assert.equal(tasks[0].Provider, "deepseek");
   assert.equal(tasks[0].Mode, "explore");
+  assert.equal(tasks[0].SearchLimit, 1);
   await page.locator(".refine-direction summary").click();
   await page.locator("aside .direction-choices button").last().click();
   const selected = await page.getByLabel("提问", { exact: true }).inputValue();
@@ -398,6 +406,7 @@ async function verifyIntake(page, click, fill) {
       .getAttribute("aria-pressed"),
     "true",
   );
+  assert.equal(await searchLimit.inputValue(), "1");
   assert.deepEqual(
     tasks.map((t) => t.Mode),
     ["chat", "explore", "chat"],

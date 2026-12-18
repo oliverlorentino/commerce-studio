@@ -1,0 +1,100 @@
+package agentloop
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"strings"
+)
+
+type Definition struct {
+	Name, Description string
+	// All fields are mandatory. The same contract is used on the wire and
+	// checked locally before invoking a tool, even for non-strict providers.
+	Fields map[string]string
+}
+
+type Tool struct {
+	Definition
+	Exclusive bool
+	MaxCalls  int // zero inherits the session limit
+	Enabled   func(round, roundsLeft int) bool
+	Run       func(context.Context, string) (Result, error)
+}
+
+type Result struct {
+	Output string // visible to the model
+	Step   string // safe, concise progress for the user
+	Final  bool
+}
+
+// Rejection is the only error safe to show the model and user. All other
+// errors abort the run; in particular transport failures never auto-retry.
+type Rejection string
+
+func (r Rejection) Error() string { return string(r) }
+
+func validateTools(tools []Tool) error {
+	seen := map[string]bool{}
+	for _, t := range tools {
+		if t.Name == "" || t.Run == nil || t.MaxCalls < 0 || seen[t.Name] {
+			return ErrProtocol
+		}
+		seen[t.Name] = true
+		for _, kind := range t.Fields {
+			switch kind {
+			case "string", "integer", "number", "boolean", "integer[]":
+			default:
+				return ErrProtocol
+			}
+		}
+	}
+	return nil
+}
+
+func (d Definition) valid(raw string) bool {
+	// Decoding into a map alone would silently accept duplicate keys.
+	dec := json.NewDecoder(strings.NewReader(raw))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return false
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		tok, err := dec.Token()
+		name, ok := tok.(string)
+		if err != nil || !ok || seen[name] {
+			return false
+		}
+		seen[name] = true
+		var target any
+		switch d.Fields[name] {
+		case "string":
+			target = new(string)
+		case "integer":
+			target = new(int64)
+		case "number":
+			target = new(float64)
+		case "boolean":
+			target = new(bool)
+		case "integer[]":
+			target = new([]*int)
+		default:
+			return false
+		}
+		var value json.RawMessage
+		if dec.Decode(&value) != nil || string(value) == "null" || json.Unmarshal(value, target) != nil {
+			return false
+		}
+		if ids, ok := target.(*[]*int); ok {
+			for _, id := range *ids {
+				if id == nil {
+					return false
+				}
+			}
+		}
+	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') || len(seen) != len(d.Fields) {
+		return false
+	}
+	return dec.Decode(new(any)) == io.EOF
+}

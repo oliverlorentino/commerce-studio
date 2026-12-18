@@ -26,7 +26,17 @@ func TestResponsesToolLoop(t *testing.T) {
 			Tools []map[string]any
 			Store bool
 		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		if requests == 2 {
+			var search struct {
+				Input string
+				Tools []map[string]any
+				Store bool
+			}
+			if err := json.NewDecoder(r.Body).Decode(&search); err != nil || search.Input != "ceramic vase" {
+				t.Fatal("bad query", err)
+			}
+			body.Tools, body.Store = search.Tools, search.Store
+		} else if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Fatal(err)
 		}
 		if body.Store || r.URL.Path != "/v1/responses" {
@@ -35,16 +45,20 @@ func TestResponsesToolLoop(t *testing.T) {
 		var output string
 		switch requests {
 		case 1:
+			output = `[{"type":"function_call","call_id":"q","name":"web_search","arguments":"{\"Query\":\"ceramic vase\"}"}]`
+		case 2:
 			if body.Tools[0]["type"] != "web_search" {
 				t.Fatal("missing search")
 			}
 			output = `[{"type":"message","content":[{"text":"example","annotations":[{"url":"https://shop.example/item"}]}]}]`
-		case 2:
-			if !strings.Contains(body.Input[0]["content"], "https://shop.example/item") || len(body.Tools) != len(agent.Tools) {
+		case 3:
+			output = `[{"type":"function_call","call_id":"f","name":"finish_research","arguments":"{\"IDs\":[1]}"}]`
+		case 4:
+			if !strings.Contains(body.Input[0]["content"], "https://shop.example/item") || len(body.Tools) != 4 {
 				t.Fatal("missing sources or functions")
 			}
 			output = `[{"type":"function_call","call_id":"call_1","name":"propose_evidence","arguments":"{\"Name\":\"sample\",\"Source\":\"https://shop.example/item\",\"SKU\":\"small\",\"Price\":900,\"Finding\":\"test\"}"}]`
-		case 3:
+		case 5:
 			last := body.Input[len(body.Input)-1]
 			if last["type"] != "function_call_output" || last["call_id"] != "call_1" || !strings.Contains(last["output"], "待用户确认") {
 				t.Fatal("tool result missing")
@@ -56,7 +70,7 @@ func TestResponsesToolLoop(t *testing.T) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"status":"completed","output":` + output + `}`))}, nil
 	})
 	msg, err := agent.Run(context.Background(), Client{Key: "test", Transport: transport}, domain.Product{Choice: -1, Selected: -1}, "调研", "市场", "search")
-	if err != nil || requests != 3 || msg.Draft == nil || msg.Draft.Evidence[0].Price != 900 {
+	if err != nil || requests != 5 || msg.Draft == nil || msg.Draft.Evidence[0].Price != 900 {
 		t.Fatal(err, msg)
 	}
 }
@@ -71,7 +85,7 @@ func TestProviderFailureDoesNotReplayOrLeak(t *testing.T) {
 			calls++
 			return &http.Response{StatusCode: v.status, Body: io.NopCloser(strings.NewReader("sensitive provider details"))}, nil
 		})}
-		_, err := c.Next(t.Context(), "test", nil, false)
+		_, err := c.Next(t.Context(), agent.Input{Prompt: "test"})
 		if err != v.want || calls != 1 {
 			t.Fatal(err, calls)
 		}

@@ -14,7 +14,7 @@ import (
 	"github.com/oliverlorentino/commerce-studio/internal/storage"
 )
 
-func setup(t *testing.T) (storage.SQLite, *application.Tasks, domain.Project) {
+func setup(t *testing.T) (storage.Store, *application.Tasks, domain.Project) {
 	t.Helper()
 	db, err := storage.Open(filepath.Join(t.TempDir(), "studio.db"))
 	if err != nil {
@@ -117,7 +117,7 @@ type blocked struct{ called chan struct{} }
 func (b blocked) Interpret(context.Context, string) (agent.Interpretation, error) {
 	return agent.Interpretation{Intent: "other"}, nil
 }
-func (b blocked) Next(ctx context.Context, _ string, _ []agent.Call, _ bool) (agent.Turn, error) {
+func (b blocked) Next(ctx context.Context, _ agent.Input) (agent.Turn, error) {
 	close(b.called)
 	<-ctx.Done()
 	return agent.Turn{Text: "late reply"}, nil
@@ -180,3 +180,5 @@ func TestInterruptedAfterRestart(t *testing.T) {
 func (blocked) Compare(context.Context, string) (agent.Comparison, error) {
 	return agent.Comparison{}, errors.New("unexpected exploration")
 }
+
+func (blocked) Search(context.Context, string) ([]agent.SearchHit, error) { panic("unexpected search") }

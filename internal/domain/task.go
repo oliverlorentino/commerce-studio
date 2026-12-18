@@ -29,13 +29,14 @@ const (
 type Request struct {
 	ID, Mode, Stage, Question, Provider string
 	Revision                            int64
+	SearchLimit                         int
 }
 
 func (r Request) Local() bool {
 	return r.Mode == "profit" || r.Mode == "quotes" || r.Mode == "budget"
 }
 func (r Request) Validate() error {
-	if !ID.MatchString(r.ID) || r.Revision < 1 || len(r.Stage) > 100 || len(r.Question) > 8000 || strings.TrimSpace(r.Question) == "" || (!r.Local() && r.Mode != "chat" && r.Mode != "search" && r.Mode != "explore") {
+	if r.SearchLimit < 0 || r.SearchLimit > 3 || (r.SearchLimit > 1 && r.Mode != "explore" && r.Mode != "search") || !ID.MatchString(r.ID) || r.Revision < 1 || len(r.Stage) > 100 || len(r.Question) > 8000 || strings.TrimSpace(r.Question) == "" || (!r.Local() && r.Mode != "chat" && r.Mode != "search" && r.Mode != "explore") {
 		return ErrInvalid
 	}
 	return nil
@@ -44,6 +45,8 @@ func (r Request) Validate() error {
 type Task struct {
 	Request
 	Project               string
+	Durable, Paused       bool
+	ControlVersion        int64
 	Seq, Created, Updated int64
 	State                 State
 	Detail                string
@@ -117,4 +120,11 @@ func (t Task) CanTransition(from State, p *Project) bool {
 		}
 	}
 	return false
+}
+
+type TaskEvent struct {
+	Seq, ControlVersion int64
+	State               State
+	Paused              bool
+	Detail              string
 }

@@ -48,38 +48,16 @@ func researchRequested(q, intent string) bool {
 	return intent == "explore" && researchTerm.MatchString(q)
 }
 
-func search(ctx context.Context, model Model, query string, progress Progress) (Turn, error) {
-	if err := progress("正在检索公开资料", nil); err != nil {
-		return Turn{}, err
-	}
-	report, err := model.Next(ctx, query, nil, true)
-	if err != nil {
-		return Turn{}, err
-	}
-	if len(report.Text) > 32000 {
-		return Turn{}, ErrLimit
-	}
-	var verified Change
-	for _, s := range report.Sources {
-		verified.AddSource(s)
-	}
-	if len(verified.Sources) == 0 {
-		return Turn{}, ErrNoSources
-	}
-	report.Sources = verified.Sources
-	return report, nil
-}
-
-func explore(ctx context.Context, model Model, b domain.Brief, question string, progress Progress) (domain.Message, error) {
+func explore(ctx context.Context, model Model, b domain.Brief, question string, limit int, progress Progress) (domain.Message, error) {
 	msg := domain.Message{Question: question}
 	// Only public category, market and channel go to the search provider.
 	// The full user conversation and private constraints stay out of the query.
 	public := domain.Product{Name: b.Item, Market: b.Market, Channel: b.Channel}
-	report, err := search(ctx, model, searchPrompt(public, "优先检索目标市场当地在售页面，比较该品类的不同商品形式、代表产品和公开零售价格，覆盖多种用途。"), progress)
+	report, err := research(ctx, model, searchPrompt(public, "优先检索目标市场当地在售页面，比较该品类的不同商品形式、代表产品和公开零售价格，覆盖多种用途。"), limit, progress)
 	if err != nil {
 		return msg, err
 	}
-	steps := []string{fmt.Sprintf("联网检索 · %d 个来源", len(report.Sources))}
+	steps := report.Steps
 	if err := progress("正在比较商品方向", steps); err != nil {
 		return msg, err
 	}

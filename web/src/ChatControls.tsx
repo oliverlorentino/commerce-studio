@@ -294,6 +294,8 @@ export function Composer({
   draft,
   write,
   web,
+  limit,
+  setLimit,
   toggle,
   send,
   canStop,
@@ -307,6 +309,8 @@ export function Composer({
   draft: string;
   write: (value: string) => void;
   web: boolean;
+  limit: number;
+  setLimit: (v: number) => void;
   toggle: (on: boolean) => void;
   send: () => void;
   canStop: boolean;
@@ -332,6 +336,19 @@ export function Composer({
   }, [draft, input]);
   return (
     <div className="composer-wrap">
+      {web && !action.busy && (
+        <label className="search-limit">
+          本次联网
+          <select
+            aria-label="检索上限"
+            value={limit}
+            onChange={(e) => setLimit(Number(e.target.value))}
+          >
+            <option value={1}>最多 1 次</option>
+            <option value={3}>按需检索，最多 3 次</option>
+          </select>
+        </label>
+      )}
       <form
         className="composer"
         onSubmit={(e) => {
@@ -424,7 +441,7 @@ export function Composer({
       <small className="composer-caption">
         {action.ai
           ? web
-            ? "联网搜索会产生额外费用"
+            ? "搜索与模型分析分别计费"
             : action.starting
               ? "使用 API 额度 · 明确要求调研会联网计费"
               : "发送将使用 API 额度"

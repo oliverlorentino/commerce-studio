@@ -20,8 +20,8 @@ func (m intakeModel) Interpret(_ context.Context, prompt string) (agent.Interpre
 	m.prompt <- prompt
 	return m.reply, nil
 }
-func (m intakeModel) Next(_ context.Context, _ string, _ []agent.Call, web bool) (agent.Turn, error) {
-	if web {
+func (m intakeModel) Next(_ context.Context, in agent.Input) (agent.Turn, error) {
+	if in.Required {
 		return agent.Turn{}, errors.New("unexpected search")
 	}
 	return agent.Turn{Text: "普通回答"}, nil
@@ -96,4 +96,8 @@ func TestRevisingProjectBrief(t *testing.T) {
 
 func (intakeModel) Compare(context.Context, string) (agent.Comparison, error) {
 	return agent.Comparison{}, errors.New("unexpected exploration")
+}
+
+func (intakeModel) Search(context.Context, string) ([]agent.SearchHit, error) {
+	panic("unexpected search")
 }

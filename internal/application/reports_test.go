@@ -16,8 +16,8 @@ type planModel struct {
 	prompt chan string
 }
 
-func (m planModel) Next(_ context.Context, prompt string, _ []agent.Call, _ bool) (agent.Turn, error) {
-	m.prompt <- prompt
+func (m planModel) Next(_ context.Context, in agent.Input) (agent.Turn, error) {
+	m.prompt <- in.Prompt
 	return agent.Turn{Text: "方案"}, nil
 }
 

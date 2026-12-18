@@ -56,6 +56,10 @@ export function Chat({
   close: () => void;
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
+  const [limit, setLimit] = React.useState(1);
+  useEffect(() => {
+    setLimit(1);
+  }, [web, provider, page, on]);
   const starting = isStarting(project.Product) && page === 0;
 
   const {
@@ -69,6 +73,7 @@ export function Chat({
     offline,
     start,
     decide,
+    pause,
     cancel,
     retryConnection,
   } = useTasks(project, on, accept);
@@ -155,10 +160,19 @@ export function Chat({
     const local = ["budget", "profit", "quotes"].includes(mode);
     if (busy || (!local && !ai) || !question.trim()) return;
     if (
-      (await start(mode, question, stage, provider)) &&
+      (await start(
+        mode,
+        question,
+        stage,
+        provider,
+        web && question === draft && ["search", "explore"].includes(mode)
+          ? limit
+          : 1,
+      )) &&
       !local &&
       question === draft
     ) {
+      setLimit(1);
       write("");
       if (mode === "search" || mode === "explore") toggle(false);
     }
@@ -297,8 +311,21 @@ export function Chat({
                       ))}
                     {t.State === "running" && (
                       <p role="status" className="chat-progress">
-                        <LoaderCircle />
-                        {t.Detail || "正在处理项目资料…"}
+                        {!t.Paused && <LoaderCircle />}
+                        <span>
+                          {t.Paused
+                            ? "已暂停 · 已发出的请求仍会保存结果"
+                            : t.Detail || "正在处理项目资料…"}
+                        </span>
+                        {t.Durable && (
+                          <button
+                            type="button"
+                            disabled={working}
+                            onClick={() => pause(t)}
+                          >
+                            {t.Paused ? "继续" : "暂停"}
+                          </button>
+                        )}
                       </p>
                     )}
                     {["failed", "cancelled", "interrupted"].includes(
@@ -365,6 +392,8 @@ export function Chat({
             draft,
             write,
             web,
+            limit,
+            setLimit,
             toggle,
             send,
             cancel,
