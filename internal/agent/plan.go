@@ -10,7 +10,7 @@ import (
 )
 
 // Explicit deliverable selected by the user, independent of which page is open.
-const planInstructions = `用户选择生成商品方案。目标是可供确认、询价和打样的商品规格。依据已选方向、调研和用户约束，调用 propose_plan 提交 1 至 3 个方案。Width、Depth、Height 分别为 X、Y、Z 外形尺寸。Floor 是底面以上最低的平底盲槽或凹腔底厚，等于总高减槽深，无此结构或仅通孔则填 0。Height 表示平放时 Z 方向的总高度或板材厚度（毫米），Spec 中明确 XYZ 外形尺寸。每个方案给出名称、毫米尺寸、材质、工艺、定制方式和可验证的卖点。在 Spec 中说明尺寸含义、依据、风险和待验证项。合理估计应标为打样假设。只有缺少关键目标而无法拟案时才用 ask_user 提问。完成后简述取舍并提醒用户确认。`
+const planInstructions = `用户选择生成商品方案。目标是可供确认、询价和打样的商品规格。依据已选方向、调研和用户约束，调用 propose_plan 提交 1 至 3 个方案。Width、Depth、Height 分别为 X、Y、Z 外形尺寸。Floor 是底面以上最低的平底盲槽或凹腔底厚，等于总高减槽深，沿 X 或 Y 贯穿侧面的开放槽仍有底板，Floor 需填写剩余底板厚度。仅当没有槽、腔或只有贯穿 Z 轴的通孔时才填 0。Height 表示平放时 Z 方向的总高度或板材厚度（毫米），Spec 中明确 XYZ 外形尺寸。请检查各轴的排布能否容纳所有特征，区分槽的延伸轴和间距轴。每个方案给出名称、毫米尺寸、材质、工艺、定制方式和可验证的卖点。在 Spec 中说明尺寸含义、依据、风险和待验证项。合理估计应标为打样假设。只有缺少关键目标而无法拟案时才用 ask_user 提问。完成后简述取舍并提醒用户确认。`
 
 func (s *sessionState) planTools() []agentloop.Tool {
 	var tools []agentloop.Tool
@@ -21,7 +21,7 @@ func (s *sessionState) planTools() []agentloop.Tool {
 			for _, name := range []string{"Width", "Depth", "Floor"} {
 				tool.Fields[name] = "number"
 			}
-			tool.Description += " Width/Depth/Height 是外形 XYZ 毫米。Floor 填平底凹腔或盲槽底厚，若没有则填 0。"
+			tool.Description += " Width/Depth/Height 是外形 XYZ 毫米。Floor 填平底凹腔或槽底剩余厚度（包括两端开口的槽），若没有则填 0。"
 			tools = append(tools, tool)
 		case "calculate_profit", "compare_quotes":
 			tools = append(tools, tool)

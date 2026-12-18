@@ -19,7 +19,7 @@ const cadInstructions = "当前交付是选定方案的单个可制造零件的 
 func (s *sessionState) cadTool() agentloop.Tool {
 	return agentloop.Tool{
 		Definition: agentloop.Definition{Name: "propose_cad",
-			Description: "创建单个连通实体并验证 STEP，成功即结束，单独调用。单位 mm。Features 顺序执行 1 至 16 个圆角矩形拉伸。Op 为 add 并集或 cut 切除。首项 add。X,Y 是截面中心，Z 是拉伸起点，Width 沿 X，Depth 沿 Y，Height 沿正 Z。Radius=0 为直角，等于宽深一半时为圆孔或圆柱。通孔切刀可两端各超出 1 mm。盲槽和内腔底面 Z 须精确等于要求的底厚 Floor，切刀仅在顶部超出。Note 写结构、关键尺寸和待验证点。",
+			Description: "创建单个连通实体并验证 STEP，成功即结束，单独调用。单位 mm。Features 顺序执行 1 至 16 个圆角矩形拉伸。Op 为 add 并集或 cut 切除。首项 add。X,Y 是截面中心，Z 是拉伸起点，Width 沿 X，Depth 沿 Y，Height 沿正 Z。Radius=0 为直角，等于宽深一半时为圆孔或圆柱。通孔切刀可两端各超出 1 mm。等宽贯穿直槽用 Radius=0 的矩形切刀，不能把外壁圆角复制给槽口。沿 Y 贯穿的槽在 X 轴排列，宽度沿 X，沿 X 贯穿则反之。盲槽和内腔底面 Z 须精确等于要求的底厚 Floor，切刀仅在顶部超出。Note 写结构、关键尺寸和待验证点。",
 			Fields:      map[string]string{"Name": "string", "Note": "string", "Features": "object[]"},
 			Items:       map[string]map[string]string{"Features": {"Op": "string", "X": "number", "Y": "number", "Z": "number", "Width": "number", "Depth": "number", "Height": "number", "Radius": "number"}}},
 		Exclusive: true, MaxCalls: 4, Run: s.proposeCAD}
