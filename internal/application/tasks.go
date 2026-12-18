@@ -76,11 +76,25 @@ func (s *Tasks) History(ctx context.Context, project string, before int64) ([]do
 	if !domain.ID.MatchString(project) || before < 0 {
 		return nil, domain.ErrInvalid
 	}
-	return s.store.History(ctx, project, before, 20)
+	rows, err := s.store.History(ctx, project, before, 20)
+	if err != nil {
+		return nil, err
+	}
+	for i := range rows {
+		rows[i], err = s.withRecovery(ctx, rows[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return rows, nil
 }
 
 func (s *Tasks) Get(ctx context.Context, project, id string) (domain.Task, error) {
-	return s.store.Task(ctx, project, id)
+	t, err := s.store.Task(ctx, project, id)
+	if err != nil {
+		return t, err
+	}
+	return s.withRecovery(ctx, t)
 }
 
 // The latest in-progress brief stays in context even when the user asks
@@ -91,7 +105,7 @@ func conversationHistory(rows []domain.Task, provider string, revision int64) []
 	seenBrief := false
 	for _, row := range rows {
 		msg := row.Result
-		if row.Provider != provider || msg.Answer == "" {
+		if row.Provider != provider || msg.Answer == "" && !msg.NoMatches {
 			continue
 		}
 		isBrief := msg.Intake != nil || (msg.Draft != nil && msg.Draft.Brief != nil)
@@ -135,7 +149,11 @@ func (s *Tasks) Start(ctx context.Context, project string, r domain.Request, mod
 		if source.State != domain.Failed || source.Provider != r.Provider || source.Result.Research == nil || source.Stage != r.Stage {
 			return t, domain.ErrInvalid
 		}
-		background.Research = source.Result.Research
+		eligible := agent.EligibleResearch(*source.Result.Research)
+		if len(eligible.Hits) == 0 {
+			return t, domain.ErrTransition
+		}
+		background.Research = &eligible
 	} else if !r.Local() {
 		rows, err := s.store.History(ctx, project, 0, 20)
 		if err != nil {
@@ -230,6 +248,10 @@ func Complete(ctx context.Context, t domain.Task, msg domain.Message, err error)
 		t.State, t.Detail = domain.Failed, "密钥无效或无模型访问权限。"
 	case errors.Is(err, agent.ErrBalance):
 		t.State, t.Detail = domain.Failed, "该平台 API 余额或可用额度不足，请检查账单或切换供应商。"
+	case errors.Is(err, agent.ErrExcluded):
+		t.State, t.Detail = domain.Failed, "检索结果都涉及排除项，已停止比较。可以换一个方向补查。"
+		t.Result.NoMatches = true
+		t.Result.Intake = msg.Intake
 	case errors.Is(err, agent.ErrComparison):
 		t.State, t.Detail = domain.Failed, "商品方向与来源未能核对，未生成报告。"
 		if msg.Research != nil && len(msg.Sources) > 0 {

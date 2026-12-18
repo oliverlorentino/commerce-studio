@@ -58,7 +58,13 @@ func (r Request) Validate() error {
 	return nil
 }
 
+type ReportReference struct {
+	ID      string
+	Seq     int64
+	Options []string
+}
 type Task struct {
+	Previous *ReportReference `json:",omitempty"`
 	Request
 	Project               string
 	Durable, Paused       bool

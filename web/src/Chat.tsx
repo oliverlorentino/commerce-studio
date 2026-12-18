@@ -268,6 +268,8 @@ export function Chat({
                     )}
                     {page <= 1 &&
                       t.ID === conversation?.ID &&
+                      t.State !== "failed" &&
+                      (!!t.Result.Options?.length || t.ID === latest?.ID) &&
                       t.Result.Intake &&
                       !stale &&
                       (t.Result.Options?.length ? (
@@ -310,7 +312,9 @@ export function Chat({
                               }
                             >
                               <ScanSearch />
-                              先调研商品方向
+                              {reportCount > 0
+                                ? "补查其他方向"
+                                : "先调研商品方向"}
                             </button>
                             <small>联网计费</small>
                           </div>
@@ -335,45 +339,86 @@ export function Chat({
                         )}
                       </p>
                     )}
-                    {["failed", "cancelled", "interrupted"].includes(
-                      t.State,
-                    ) && (
-                      <p>
-                        {t.Detail}
-                        {reviewOf ? (
-                          stale ? (
-                            <small>项目已更新，原来源仍可查看。</small>
-                          ) : provider !== t.Provider ? (
-                            <small>切换回原模型平台后可重新分析。</small>
-                          ) : (
+                    {t.Result.NoMatches && (
+                      <div className="research-recovery">
+                        <p>{t.Detail}</p>
+                        {t.Previous && (
+                          <>
+                            <strong>之前调研过的其他方向</strong>
+                            <ul>
+                              {t.Previous.Options.map((name) => (
+                                <li key={name}>{name}</li>
+                              ))}
+                            </ul>
                             <button
-                              disabled={busy || !ai}
-                              onClick={() =>
-                                start(
-                                  "compare",
-                                  "仅重新分析已保存的调研来源",
-                                  t.Stage,
-                                  provider,
-                                  0,
-                                  reviewOf,
-                                )
-                              }
+                              className="report-link"
+                              onClick={() => {
+                                go(1);
+                                onReport(t.Previous?.ID, false);
+                                close();
+                              }}
                             >
-                              仅重新分析 · 消耗模型额度，不再搜索
+                              查看原报告 #{t.Previous.Seq}
+                              <ArrowUpRight />
                             </button>
-                          )
-                        ) : (
+                          </>
+                        )}
+                        {!stale && t.ID === latest?.ID && (
                           <button
-                            disabled={busy || (!local && !ai)}
-                            onClick={() => send(t.Mode, t.Question, t.Stage)}
+                            className="outline"
+                            disabled={busy}
+                            onClick={() =>
+                              run(
+                                "search",
+                                "请沿用已有排除条件，换一批不同的商品形式，比较适用场景和价格。",
+                              )
+                            }
                           >
-                            {local
-                              ? "重新执行"
-                              : `使用 ${providerNames[provider]} 重新执行`}
+                            编辑补查要求
                           </button>
                         )}
-                      </p>
+                      </div>
                     )}
+                    {!t.Result.NoMatches &&
+                      ["failed", "cancelled", "interrupted"].includes(
+                        t.State,
+                      ) && (
+                        <p>
+                          {t.Detail}
+                          {reviewOf ? (
+                            stale ? (
+                              <small>项目已更新，原来源仍可查看。</small>
+                            ) : provider !== t.Provider ? (
+                              <small>切换回原模型平台后可重新分析。</small>
+                            ) : (
+                              <button
+                                disabled={busy || !ai}
+                                onClick={() =>
+                                  start(
+                                    "compare",
+                                    "仅重新分析已保存的调研来源",
+                                    t.Stage,
+                                    provider,
+                                    0,
+                                    reviewOf,
+                                  )
+                                }
+                              >
+                                仅重新分析 · 消耗模型额度，不再搜索
+                              </button>
+                            )
+                          ) : (
+                            <button
+                              disabled={busy || (!local && !ai)}
+                              onClick={() => send(t.Mode, t.Question, t.Stage)}
+                            >
+                              {local
+                                ? "重新执行"
+                                : `使用 ${providerNames[provider]} 重新执行`}
+                            </button>
+                          )}
+                        </p>
+                      )}
                     {t.State === "pending" && stale && t.Mode !== "legacy" && (
                       <button
                         disabled={busy || (!local && !ai)}

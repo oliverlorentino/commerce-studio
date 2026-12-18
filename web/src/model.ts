@@ -85,6 +85,7 @@ export interface Preview {
   options?: string[];
 }
 export interface Message {
+  NoMatches?: boolean;
   Options?: string[];
   Intake?: Brief;
   Question: string;

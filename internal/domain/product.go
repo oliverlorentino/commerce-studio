@@ -45,6 +45,7 @@ type ResearchInput struct {
 }
 
 type Message struct {
+	NoMatches        bool           `json:",omitempty"`
 	Research         *ResearchInput `json:"-"`
 	Options          []string       `json:",omitempty"`
 	Intake           *Brief         `json:",omitempty"`

@@ -72,7 +72,8 @@ func interpret(ctx context.Context, model Model, p domain.Product, r domain.Requ
 	}
 	requested := r.Mode == "explore" || researchRequested(question, result.Intent)
 	uncertain := unknownChoice.MatchString(compactReply(question))
-	if result.Intent == "other" && !requested && !uncertain {
+	explicit := restrictions(question)
+	if result.Intent == "other" && !requested && !uncertain && len(explicit) == 0 {
 		return msg, false, nil
 	}
 	switch result.Intent {
@@ -87,18 +88,18 @@ func interpret(ctx context.Context, model Model, p domain.Product, r domain.Requ
 	if b.Validate() != nil {
 		return msg, true, ErrInterpretation
 	}
+	prev := current
+	if working != nil {
+		prev = *working
+	}
 	// A short reply may contain no new facts. Do not drop the known topic.
-	if requested || uncertain || result.Intent == "offer" || result.Intent == "explore" {
-		prev := current
-		if working != nil {
-			prev = *working
-		}
+	if requested || uncertain || result.Intent == "offer" || result.Intent == "explore" || len(explicit) > 0 && result.Intent != "brief" {
 		b.Item = cmp.Or(b.Item, prev.Item)
 		b.Market = cmp.Or(b.Market, prev.Market)
 		b.Channel = cmp.Or(b.Channel, prev.Channel)
 		b.Audience = cmp.Or(b.Audience, prev.Audience)
 		b.Goal = cmp.Or(b.Goal, prev.Goal)
-		b.Constraints = cmp.Or(b.Constraints, prev.Constraints)
+		carryConstraints(&b, prev, question)
 		b.Summary, b.Research = "", ""
 		msg.Intake = &b
 		if b.Validate() != nil {
@@ -113,6 +114,8 @@ func interpret(ctx context.Context, model Model, p domain.Product, r domain.Requ
 			return research, true, err
 		}
 		switch {
+		case len(restrictions(b.Constraints)) > 0:
+			msg.Answer = alternativeReply(b, recent, result.Question)
 		case uncertain && len(choices) > 0:
 			msg.Options = choices
 			msg.Answer = "不用急着选。可以先对比上面几个方向的成本、定制难度和使用场景，再决定要验证哪一个。"
@@ -122,6 +125,10 @@ func interpret(ctx context.Context, model Model, p domain.Product, r domain.Requ
 			msg.Answer = "可以先不定形式。我可以比较几种商品方向、公开价格和适用场景，再给出建议。点击下方按钮或直接说“先调研”就能开始。"
 		}
 		return msg, true, nil
+	}
+	carryConstraints(&b, prev, question)
+	if b.Validate() != nil {
+		return msg, true, ErrInterpretation
 	}
 	missing := b.Missing()
 	if result.Intent == "clarify" || missing != "" {

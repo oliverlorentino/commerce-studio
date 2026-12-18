@@ -54,7 +54,8 @@ func explore(ctx context.Context, model Model, b domain.Brief, question string, 
 	// Only public category, market and channel go to the search provider.
 	// The full user conversation and private constraints stay out of the query.
 	public := domain.Product{Name: b.Item, Market: b.Market, Channel: b.Channel}
-	report, err := research(ctx, model, searchPrompt(public, "优先检索目标市场当地在售页面，比较该品类的不同商品形式、代表产品和公开零售价格，覆盖多种用途。"), limit, progress)
+	msg.Intake = &b
+	report, err := research(ctx, model, searchPrompt(public, "优先检索目标市场当地在售页面，比较该品类的不同商品形式、代表产品和公开零售价格，覆盖多种用途。"), limit, progress, restrictions(b.Constraints).merge(restrictions(question)))
 	if err != nil {
 		return msg, err
 	}
@@ -63,6 +64,10 @@ func explore(ctx context.Context, model Model, b domain.Brief, question string, 
 
 func compareDirections(ctx context.Context, model Model, question string, input domain.ResearchInput, steps []string, progress Progress) (domain.Message, error) {
 	msg := domain.Message{Question: question}
+	input = EligibleResearch(input)
+	if len(input.Hits) == 0 {
+		return msg, ErrExcluded
+	}
 	if err := progress("正在比较商品方向", steps); err != nil {
 		return msg, err
 	}
@@ -85,7 +90,19 @@ func compareDirections(ctx context.Context, model Model, question string, input 
 	}
 	comparison, err := model.Compare(ctx, string(data))
 	if err == nil {
-		msg.Answer, msg.Options, err = comparison.render(input.Hits)
+		rules := restrictions(input.Brief.Constraints).merge(restrictions(input.Question))
+		for _, option := range comparison.Options {
+			if rules.blocked(option.Name) || rules.blocked(option.Finding) {
+				err = ErrComparison
+				break
+			}
+		}
+		if err == nil && rules.blocked(comparison.Recommendation) {
+			err = ErrComparison
+		}
+		if err == nil {
+			msg.Answer, msg.Options, err = comparison.render(input.Hits)
+		}
 	}
 	if err != nil {
 		if errors.Is(err, ErrComparison) || errors.Is(err, ErrNoSources) {

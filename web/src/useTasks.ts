@@ -4,6 +4,7 @@ import { api, Message, Project, Provider } from "./model";
 export interface TaskRecord {
   ID: string;
   ReviewOf?: string;
+  Previous?: { ID: string; Seq: number; Options: string[] };
   Revision: number;
   Seq: number;
   Created: number;

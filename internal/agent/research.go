@@ -22,6 +22,8 @@ type report struct {
 
 type investigation struct {
 	search  Searcher
+	filters filters
+	removed int
 	queries map[string]bool
 	hits    []SearchHit
 	links   Change
@@ -30,14 +32,14 @@ type investigation struct {
 }
 
 // A public subtask has no access to product mutations, costs or private history.
-func research(ctx context.Context, m Model, public string, limit int, progress Progress) (report, error) {
+func research(ctx context.Context, m Model, public string, limit int, progress Progress, rules filters) (report, error) {
 	if limit < 1 {
 		limit = 1
 	}
 	if limit > 3 {
 		return report{}, ErrLimit
 	}
-	r := investigation{search: m, limit: limit, queries: make(map[string]bool)}
+	r := investigation{search: m, filters: rules, limit: limit, queries: make(map[string]bool)}
 	session := agentloop.Session{
 		Model: m, RequireTool: true, Instructions: researchInstructions,
 		Limits: agentloop.Limits{Rounds: limit + 3, Calls: limit + 4, HistoryBytes: 98000},
@@ -45,7 +47,7 @@ func research(ctx context.Context, m Model, public string, limit int, progress P
 			{Definition: agentloop.Definition{Name: "web_search", Description: "检索公开网页。Query 为一条当地语言搜索词，不含网址和隐私信息。", Fields: map[string]string{"Query": "string"}},
 				Enabled: func(_, left int) bool { return left > 0 && len(r.queries) < limit }, Exclusive: true, Run: r.lookup},
 			{Definition: agentloop.Definition{Name: "finish_research", Description: "结束调研。IDs 仅填本轮实际观察到的有用来源编号，最多 12 个。", Fields: map[string]string{"IDs": "integer[]"}},
-				Enabled: func(_, _ int) bool { return len(r.queries) > 0 }, Exclusive: true, Run: r.selectHits},
+				Enabled: func(_, _ int) bool { return len(r.hits) > 0 }, Exclusive: true, Run: r.selectHits},
 		},
 		Observe: func(e agentloop.Event) error {
 			if e.Step != "" {
@@ -58,7 +60,10 @@ func research(ctx context.Context, m Model, public string, limit int, progress P
 			return progress(detail, r.result.Steps)
 		},
 	}
-	_, err := session.Run(ctx, public+fmt.Sprintf("\n本任务最多允许 %d 次检索。", limit))
+	_, err := session.Run(ctx, public+rules.plannerPrompt()+fmt.Sprintf("\n本任务最多允许 %d 次检索。", limit))
+	if err == agentloop.ErrLimit && len(r.hits) == 0 && r.removed > 0 {
+		return r.result, ErrExcluded
+	}
 	return r.result, err
 }
 
@@ -71,6 +76,9 @@ func (r *investigation) lookup(ctx context.Context, raw string) (agentloop.Resul
 	key := strings.ToLower(q)
 	if key == "" || utf8.RuneCountInString(q) > 256 || strings.ContainsAny(key, "@\x00") || strings.Contains(key, "://") || strings.Contains(key, "sk-") {
 		return agentloop.Result{}, agentloop.Rejection("请仅提交公开商品关键词")
+	}
+	if r.filters.blocked(negativeSearchTerm.ReplaceAllString(q, " ")) {
+		return agentloop.Result{}, agentloop.Rejection("检索词与排除条件冲突，请改用其他商品方向的关键词")
 	}
 	if r.queries[key] {
 		return agentloop.Result{}, agentloop.Rejection("已搜索过相同内容，请使用已有资料或更换关键词")
@@ -85,11 +93,16 @@ func (r *investigation) lookup(ctx context.Context, raw string) (agentloop.Resul
 		SearchHit
 	}
 	fresh := []item{}
+	before := r.removed
 	for _, hit := range hits {
 		if len(fresh) >= 6 {
 			break
 		}
 		if strings.TrimSpace(hit.Title+hit.Excerpt) == "" {
+			continue
+		}
+		if r.filters.rejectHit(hit) {
+			r.removed++
 			continue
 		}
 		r.links.AddSource(hit.URL)
@@ -101,11 +114,15 @@ func (r *investigation) lookup(ctx context.Context, raw string) (agentloop.Resul
 		r.hits = append(r.hits, hit)
 		fresh = append(fresh, item{len(r.hits), hit})
 	}
-	if len(r.hits) == 0 && len(r.queries) == r.limit {
+	if len(r.hits) == 0 && len(r.queries) == r.limit && r.removed == 0 {
 		return agentloop.Result{}, ErrNoSources
 	}
 	data, err := json.Marshal(map[string]any{"Remaining": r.limit - len(r.queries), "NewSources": fresh})
-	return agentloop.Result{Output: string(data), Step: fmt.Sprintf("检索 %d/%d · 新增 %d 个来源 · %s", len(r.queries), r.limit, len(fresh), q)}, err
+	step := fmt.Sprintf("检索 %d/%d · 新增 %d 个来源 · %s", len(r.queries), r.limit, len(fresh), q)
+	if r.removed > before {
+		step += fmt.Sprintf(" · 按要求剔除 %d 个", r.removed-before)
+	}
+	return agentloop.Result{Output: string(data), Step: step}, err
 }
 
 func (r *investigation) selectHits(_ context.Context, raw string) (agentloop.Result, error) {

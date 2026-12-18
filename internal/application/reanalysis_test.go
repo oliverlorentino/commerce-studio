@@ -78,3 +78,52 @@ func TestReanalyzeStoredSources(t *testing.T) {
 		t.Fatal(prompt)
 	}
 }
+
+func TestRejectedCheckpointHasSafeAlternatives(t *testing.T) {
+	db, s, p := setup(t)
+	ctx := t.Context()
+	b := domain.Brief{Market: "美国", Direction: domain.Direction{Item: "宠物纪念品"}}
+	req := domain.Request{ID: application.NewID(), Mode: "explore", Provider: "deepseek", Question: "调研", Stage: "市场调研", Revision: p.Revision}
+	report := domain.Task{Project: p.ID, Request: req, State: domain.Running}
+	if _, err := db.BeginTask(ctx, report); err != nil {
+		t.Fatal(err)
+	}
+	report.State = domain.Done
+	report.Result = domain.Message{Answer: "旧资料", Options: []string{"骨灰吊坠", "刻字纪念石"}, Sources: []string{"https://example.org/stone"}, Intake: &b}
+	if err := db.Transition(ctx, report, domain.Running, nil); err != nil {
+		t.Fatal(err)
+	}
+	req.ID = application.NewID()
+	parent := domain.Task{Project: p.ID, Request: req, State: domain.Running}
+	if _, err := db.BeginTask(ctx, parent); err != nil {
+		t.Fatal(err)
+	}
+	b.Constraints = "排除骨灰类纪念品"
+	hit := domain.SearchHit{Title: "Pet urn necklace", URL: "https://example.org/urn"}
+	parent.State = domain.Failed
+	parent.Result = domain.Message{Sources: []string{hit.URL}, Research: &domain.ResearchInput{Brief: b, Hits: []domain.SearchHit{hit}}}
+	if err := db.Transition(ctx, parent, domain.Running, nil); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.History(ctx, p.ID, 0)
+	if err != nil || len(rows) != 2 {
+		t.Fatal(err)
+	}
+	current, err := s.Get(ctx, p.ID, parent.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []domain.Task{current, rows[0]} {
+		if !row.Result.NoMatches || len(row.Result.Sources) != 0 || row.Previous == nil || row.Previous.ID != report.ID || len(row.Previous.Options) != 1 || row.Previous.Options[0] != "刻字纪念石" {
+			t.Fatal(row)
+		}
+	}
+	raw, err := db.Task(ctx, p.ID, parent.ID)
+	if err != nil || len(raw.Result.Research.Hits) != 1 {
+		t.Fatal("changed original checkpoint")
+	}
+	req.ID, req.Mode, req.ReviewOf = application.NewID(), "compare", parent.ID
+	if _, err := s.Start(ctx, p.ID, req, nil); !errors.Is(err, domain.ErrTransition) {
+		t.Fatal("unsafe reanalysis", err)
+	}
+}
