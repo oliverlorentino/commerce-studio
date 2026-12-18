@@ -12,6 +12,7 @@ type Definition struct {
 	// All fields are mandatory. The same contract is used on the wire and
 	// checked locally before invoking a tool, even for non-strict providers.
 	Fields map[string]string
+	Items  map[string]map[string]string `json:",omitempty"` // schema of each object[] field
 }
 
 type Tool struct {
@@ -41,8 +42,22 @@ func validateTools(tools []Tool) error {
 			return ErrProtocol
 		}
 		seen[t.Name] = true
-		for _, kind := range t.Fields {
+		for field, fields := range t.Items {
+			if t.Fields[field] != "object[]" || len(fields) == 0 {
+				return ErrProtocol
+			}
+			for _, kind := range fields {
+				if kind != "integer" && kind != "string" && kind != "number" && kind != "boolean" {
+					return ErrProtocol
+				}
+			}
+		}
+		for field, kind := range t.Fields {
 			switch kind {
+			case "object[]":
+				if len(t.Items[field]) == 0 {
+					return ErrProtocol
+				}
 			case "string", "integer", "number", "boolean", "integer[]":
 			default:
 				return ErrProtocol
@@ -76,6 +91,8 @@ func (d Definition) valid(raw string) bool {
 			target = new(float64)
 		case "boolean":
 			target = new(bool)
+		case "object[]":
+			target = new([]json.RawMessage)
 		case "integer[]":
 			target = new([]*int)
 		default:
@@ -84,6 +101,14 @@ func (d Definition) valid(raw string) bool {
 		var value json.RawMessage
 		if dec.Decode(&value) != nil || string(value) == "null" || json.Unmarshal(value, target) != nil {
 			return false
+		}
+		if records, ok := target.(*[]json.RawMessage); ok {
+			item := Definition{Fields: d.Items[name]}
+			for _, record := range *records {
+				if !item.valid(string(record)) {
+					return false
+				}
+			}
 		}
 		if ids, ok := target.(*[]*int); ok {
 			for _, id := range *ids {

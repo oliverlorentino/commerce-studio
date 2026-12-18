@@ -27,7 +27,6 @@ type Input struct {
 	Prompt, Instructions string
 	History              []Call
 	Tools                []Definition
-	Required             bool
 }
 
 type Model interface {
@@ -41,6 +40,7 @@ type Limits struct {
 type Event struct {
 	Round      int
 	Tool, Step string
+	Rejected   bool
 }
 
 type Session struct {
@@ -48,8 +48,8 @@ type Session struct {
 	Instructions string
 	Tools        []Tool
 	Limits       Limits
-	RequireTool  bool // only a tool with Final=true may end this session
-	Observe      func(Event) error
+
+	Observe func(Event) error
 }
 
 func (s Session) emit(ctx context.Context, e Event) error {
@@ -77,11 +77,11 @@ func (s Session) Run(ctx context.Context, prompt string) (string, error) {
 		if err := s.emit(ctx, Event{Round: round}); err != nil {
 			return "", err
 		}
-		input := Input{Prompt: prompt, Instructions: s.Instructions, History: slices.Clone(history), Required: s.RequireTool}
+		input := Input{Prompt: prompt, Instructions: s.Instructions, History: slices.Clone(history)}
 		allowed := make(map[string]Tool)
 		// Snapshot permissions before calling the model. A tool cannot grant
 		// another call in the same batch a capability it did not have.
-		if len(history) < s.Limits.Calls && (s.RequireTool || round < s.Limits.Rounds) {
+		if len(history) < s.Limits.Calls && round < s.Limits.Rounds {
 			for _, t := range s.Tools {
 				if t.MaxCalls > 0 && used[t.Name] >= t.MaxCalls {
 					continue
@@ -92,9 +92,6 @@ func (s Session) Run(ctx context.Context, prompt string) (string, error) {
 				input.Tools = append(input.Tools, t.Definition)
 				allowed[t.Name] = t
 			}
-		}
-		if s.RequireTool && len(allowed) == 0 {
-			return "", ErrLimit
 		}
 		turn, err := s.Model.Next(ctx, input)
 		if err != nil {
@@ -107,7 +104,7 @@ func (s Session) Run(ctx context.Context, prompt string) (string, error) {
 			return "", ErrLimit
 		}
 		if len(turn.Calls) == 0 {
-			if s.RequireTool || strings.TrimSpace(turn.Text) == "" {
+			if strings.TrimSpace(turn.Text) == "" {
 				return "", ErrProtocol
 			}
 			return turn.Text, nil
@@ -162,7 +159,7 @@ func (s Session) Run(ctx context.Context, prompt string) (string, error) {
 			if remaining < 0 || len(result.Output) > 32000 {
 				return "", ErrLimit
 			}
-			if err := s.emit(ctx, Event{Round: round, Tool: call.Name, Step: result.Step}); err != nil {
+			if err := s.emit(ctx, Event{Round: round, Tool: call.Name, Step: result.Step, Rejected: rejected != ""}); err != nil {
 				return "", err
 			}
 			if result.Final {

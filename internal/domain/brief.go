@@ -33,27 +33,6 @@ func (b Brief) Validate() error {
 	return nil
 }
 
-// A category is enough to investigate competing forms. Choosing a form and
-// approving the resulting product brief remain separate user decisions.
-func (b Brief) CanExplore() bool {
-	return specific(b.Item)
-}
-
-// Unknown optional information stays blank. A vague project cannot graduate
-// to an actionable brief even if a provider labels it ready.
-func (b Brief) Missing() string {
-	switch {
-	case !specific(b.Item):
-		return "你想做的具体商品是什么？可以从一个使用场景说起。"
-	case !specific(b.Market):
-		return "你想先在哪个国家或地区销售这款商品？"
-	case !specific(b.Audience):
-		return "谁最可能购买或使用它？比如他们在什么场景下会用到它？"
-	case !specific(b.Goal):
-		return "这款产品最想替他们解决什么问题，或者带来什么体验？"
-	}
-	return ""
-}
 func specific(s string) bool {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "", "未定", "待定", "暂未确定", "待确认", "未明确", "未知", "未提供", "不限", "不知道", "不确定", "暂无", "无", "tbd", "unknown", "n/a", "null", "-":
@@ -62,5 +41,5 @@ func specific(s string) bool {
 	return true
 }
 func (b Brief) Ready() bool {
-	return b.Validate() == nil && b.Missing() == "" && specific(b.Summary) && specific(b.Research)
+	return b.Validate() == nil && specific(b.Item) && specific(b.Market) && specific(b.Audience) && specific(b.Goal) && specific(b.Summary) && specific(b.Research)
 }

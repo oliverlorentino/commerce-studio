@@ -33,6 +33,20 @@ type Request struct {
 	ReviewOf                            string `json:",omitempty"`
 }
 
+const DefaultSearchLimit = 3
+
+// A limit is a ceiling, never a grant of access. Historical chat clients
+// also send SearchLimit=1, which must not enable the search capability.
+func (r Request) WebBudget() int {
+	if r.Mode != "search" && r.Mode != "explore" {
+		return 0
+	}
+	if r.SearchLimit == 0 {
+		return DefaultSearchLimit
+	}
+	return r.SearchLimit
+}
+
 func (r Request) Local() bool {
 	return r.Mode == "profit" || r.Mode == "quotes" || r.Mode == "budget"
 }
@@ -46,7 +60,7 @@ func (r Request) Validate() error {
 		}
 		return nil
 	}
-	if r.ReviewOf != "" || r.SearchLimit < 0 || r.SearchLimit > 3 {
+	if r.ReviewOf != "" || r.SearchLimit < 0 || r.SearchLimit > DefaultSearchLimit {
 		return ErrInvalid
 	}
 	if r.Mode == "search" || r.Mode == "explore" {
@@ -73,6 +87,15 @@ type Task struct {
 	State                 State
 	Detail                string
 	Result                Message
+}
+
+// A decision on a draft never withdraws the accompanying research.
+func (t Task) HasReport() bool {
+	switch t.State {
+	case Done, Pending, Approved, Rejected, Superseded:
+		return len(t.Result.Sources) > 0 && t.Result.Answer != ""
+	}
+	return false
 }
 
 // Decide returns a new snapshot. The stored proposal is the sole source of edits.

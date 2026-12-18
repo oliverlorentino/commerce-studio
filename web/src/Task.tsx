@@ -58,6 +58,7 @@ export function Task({
   stale: boolean;
 }) {
   const draft = msg.Draft;
+  const links = msg.Sources?.length ? msg.Sources : msg.Retrieved;
   const answer = msg.Answer && (
     <Suspense fallback={<p>{msg.Answer}</p>}>
       <Answer text={msg.Answer} />
@@ -94,20 +95,22 @@ export function Task({
       ) : (
         answer
       )}
-      {!!msg.Sources?.length && (
+      {!!links?.length && (
         <details>
           <summary>
             <Link2 />
-            检索来源 · {msg.Sources.length}
+            检索来源 · {links.length}
             <ChevronRight />
           </summary>
-          {msg.Sources.filter((u) => /^https?:\/\//i.test(u)).map((u) => (
-            <small key={u}>
-              <a href={u} target="_blank" rel="noreferrer">
-                {u}
-              </a>
-            </small>
-          ))}
+          {links
+            .filter((u) => /^https?:\/\//i.test(u))
+            .map((u) => (
+              <small key={u}>
+                <a href={u} target="_blank" rel="noreferrer">
+                  {u}
+                </a>
+              </small>
+            ))}
         </details>
       )}
       {draft && msg.Decision === "pending" && (

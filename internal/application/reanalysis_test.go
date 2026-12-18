@@ -17,12 +17,16 @@ type comparisonOnly struct {
 	prompts     chan string
 }
 
-func (c comparisonOnly) Compare(_ context.Context, prompt string) (agent.Comparison, error) {
-	c.prompts <- prompt
-	return agent.Comparison{Recommendation: "验证钥匙扣\n", Options: []agent.Option{
+func (c comparisonOnly) Next(_ context.Context, in agent.Input) (agent.Turn, error) {
+	if len(in.Tools) != 1 || in.Tools[0].Name != "submit_research_report" {
+		return agent.Turn{}, errors.New("unauthorized tools")
+	}
+	c.prompts <- in.Prompt
+	raw, _ := json.Marshal(agent.Comparison{Recommendation: "验证钥匙扣\n", Options: []agent.Option{
 		{Name: "钥匙扣", Finding: "可以刻字", Source: 1, Evidence: "custom keychain"},
 		{Name: "挂件", Finding: "需核对", Source: 0},
-	}}, nil
+	}})
+	return agent.Turn{Calls: []agent.Call{{ID: "1", Name: "submit_research_report", Arguments: string(raw)}}}, nil
 }
 func TestReanalyzeStoredSources(t *testing.T) {
 	db, s, p := setup(t)
@@ -125,5 +129,44 @@ func TestRejectedCheckpointHasSafeAlternatives(t *testing.T) {
 	req.ID, req.Mode, req.ReviewOf = application.NewID(), "compare", parent.ID
 	if _, err := s.Start(ctx, p.ID, req, nil); !errors.Is(err, domain.ErrTransition) {
 		t.Fatal("unsafe reanalysis", err)
+	}
+}
+
+type informalResearch struct{ agent.Model }
+
+func (informalResearch) Next(_ context.Context, in agent.Input) (agent.Turn, error) {
+	if len(in.History) == 0 {
+		return agent.Turn{Calls: []agent.Call{{ID: "q", Name: "web_search", Arguments: `{"Query":"keychain"}`}}}, nil
+	}
+	return agent.Turn{Text: "这些资料不足以估算销量。"}, nil
+}
+func (informalResearch) Search(context.Context, string) ([]agent.SearchHit, error) {
+	return []agent.SearchHit{{Title: "custom keychain", URL: "https://example.org/source"}}, nil
+}
+
+func TestDefaultBudgetAndReanalyzeWithoutReport(t *testing.T) {
+	_, tasks, p := setup(t)
+	ctx := t.Context()
+	req := domain.Request{ID: application.NewID(), Revision: p.Revision, Provider: "deepseek", Mode: "search", Stage: "市场调研", Question: "检查销量"}
+	for range 2 {
+		saved, err := tasks.Start(ctx, p.ID, req, informalResearch{})
+		if err != nil || saved.SearchLimit != 3 {
+			t.Fatal(saved, err)
+		}
+	}
+	result := waitTask(t, tasks, p.ID, req.ID, domain.Done)
+	if result.SearchLimit != 3 || len(result.Result.Retrieved) != 1 || result.Result.Research == nil || result.HasReport() {
+		t.Fatal(result)
+	}
+	if reports, err := tasks.Reports(ctx, p.ID, 0); err != nil || len(reports) != 0 {
+		t.Fatal(reports, err)
+	}
+	req.Mode, req.ReviewOf, req.ID = "compare", req.ID, application.NewID()
+	if _, err := tasks.Start(ctx, p.ID, req, comparisonOnly{prompts: make(chan string, 1)}); err != nil {
+		t.Fatal(err)
+	}
+	saved := waitTask(t, tasks, p.ID, req.ID, domain.Done)
+	if !saved.HasReport() || saved.SearchLimit != 0 {
+		t.Fatal(saved)
 	}
 }

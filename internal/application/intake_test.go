@@ -2,6 +2,7 @@ package application_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -11,27 +12,33 @@ import (
 	"github.com/oliverlorentino/commerce-studio/internal/domain"
 )
 
+type decision struct {
+	Tool, Question string
+	domain.Brief
+}
 type intakeModel struct {
-	reply  agent.Interpretation
+	reply  decision
 	prompt chan string
 }
 
-func (m intakeModel) Interpret(_ context.Context, prompt string) (agent.Interpretation, error) {
-	m.prompt <- prompt
-	return m.reply, nil
-}
 func (m intakeModel) Next(_ context.Context, in agent.Input) (agent.Turn, error) {
-	if in.Required {
-		return agent.Turn{}, errors.New("unexpected search")
+	if len(in.History) == 0 {
+		m.prompt <- in.Prompt
+		if m.reply.Tool != "" {
+			raw, _ := json.Marshal(m.reply.Brief)
+			return agent.Turn{Calls: []agent.Call{{Name: m.reply.Tool, Arguments: string(raw), ID: "brief"}}}, nil
+		}
+	}
+	if m.reply.Question != "" {
+		return agent.Turn{Text: m.reply.Question}, nil
 	}
 	return agent.Turn{Text: "普通回答"}, nil
 }
-
 func TestRevisingProjectBrief(t *testing.T) {
 	db, s, p := setup(t)
 	ctx := t.Context()
 	unrelated := startBudget(t, s, p)
-	run := func(provider, question string, reply agent.Interpretation, state domain.State) (domain.Task, string) {
+	run := func(provider, question string, reply decision, state domain.State) (domain.Task, string) {
 		t.Helper()
 		req := domain.Request{ID: application.NewID(), Revision: p.Revision, Stage: "概览", Mode: "chat", Provider: provider, Question: question}
 		model := intakeModel{reply, make(chan string, 1)}
@@ -43,20 +50,21 @@ func TestRevisingProjectBrief(t *testing.T) {
 		case prompt := <-model.prompt:
 			return task, prompt
 		default:
-			t.Fatal("missing intent pass")
+			t.Fatal("missing model input")
 			return task, ""
 		}
 	}
-	b := domain.Brief{Direction: domain.Direction{Item: "桌面收纳架", Audience: "租客", Goal: "整理文具", Research: "当地热销尺寸？"}, Market: "待定", Summary: "未完成"}
-	reply := agent.Interpretation{Intent: "brief", Brief: b}
+	b := domain.Brief{Direction: domain.Direction{Item: "桌面收纳架", Audience: "租客", Goal: "整理文具", Research: "当地热销尺寸？"}, Market: "", Summary: ""}
+	reply := decision{Tool: "update_requirements", Question: "哪个地区？", Brief: b}
 	first, _ := run("deepseek", "做一款桌面收纳架", reply, domain.Done)
 	if first.Result.Intake == nil || first.Result.Intake.Summary != "" || first.Result.Draft != nil || !strings.Contains(first.Result.Answer, "地区") {
 		t.Fatal(first.Result)
 	}
-	normal, prompt := run("openai", "MOQ 是什么意思", agent.Interpretation{Intent: "other"}, domain.Done)
+	normal, prompt := run("openai", "MOQ 是什么意思", decision{}, domain.Done)
 	if strings.Contains(prompt, b.Item) || normal.Result.Answer != "普通回答" {
 		t.Fatal(prompt, normal.Result)
 	}
+	reply.Tool, reply.Question = "propose_requirements", "请确认需求"
 	reply.Market = "美国"
 	reply.Summary = "为美国租客整理文具的桌面收纳架"
 	old, prompt := run("deepseek", "美国", reply, domain.Pending)
@@ -64,7 +72,7 @@ func TestRevisingProjectBrief(t *testing.T) {
 		t.Fatal(prompt)
 	}
 	for range 5 {
-		run("deepseek", "FBA 是什么", agent.Interpretation{Intent: "other"}, domain.Done)
+		run("deepseek", "FBA 是什么", decision{}, domain.Done)
 	}
 	waitTask(t, s, p.ID, old.ID, domain.Pending)
 	reply.Market = "日本"
@@ -88,14 +96,10 @@ func TestRevisingProjectBrief(t *testing.T) {
 		t.Fatal(err, next)
 	}
 	p = next
-	_, prompt = run("deepseek", "调整目标", agent.Interpretation{Intent: "clarify", Question: "改成什么？", Brief: reply.Brief}, domain.Done)
+	_, prompt = run("deepseek", "调整目标", decision{Tool: "update_requirements", Question: "改成什么？", Brief: reply.Brief}, domain.Done)
 	if strings.Contains(prompt, "美国") || !strings.Contains(prompt, "日本") {
 		t.Fatal(prompt)
 	}
-}
-
-func (intakeModel) Compare(context.Context, string) (agent.Comparison, error) {
-	return agent.Comparison{}, errors.New("unexpected exploration")
 }
 
 func (intakeModel) Search(context.Context, string) ([]agent.SearchHit, error) {

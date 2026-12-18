@@ -52,13 +52,11 @@ func TestResponsesToolLoop(t *testing.T) {
 			}
 			output = `[{"type":"message","content":[{"text":"example","annotations":[{"url":"https://shop.example/item"}]}]}]`
 		case 3:
-			output = `[{"type":"function_call","call_id":"f","name":"finish_research","arguments":"{\"IDs\":[1]}"}]`
-		case 4:
-			if !strings.Contains(body.Input[0]["content"], "https://shop.example/item") || len(body.Tools) != 4 {
+			if !strings.Contains(body.Input[2]["output"], "https://shop.example/item") || len(body.Tools) == 0 {
 				t.Fatal("missing sources or functions")
 			}
 			output = `[{"type":"function_call","call_id":"call_1","name":"propose_evidence","arguments":"{\"Name\":\"sample\",\"Source\":\"https://shop.example/item\",\"SKU\":\"small\",\"Price\":900,\"Finding\":\"test\"}"}]`
-		case 5:
+		case 4:
 			last := body.Input[len(body.Input)-1]
 			if last["type"] != "function_call_output" || last["call_id"] != "call_1" || !strings.Contains(last["output"], "待用户确认") {
 				t.Fatal("tool result missing")
@@ -70,7 +68,7 @@ func TestResponsesToolLoop(t *testing.T) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"status":"completed","output":` + output + `}`))}, nil
 	})
 	msg, err := agent.Run(context.Background(), Client{Key: "test", Transport: transport}, domain.Product{Choice: -1, Selected: -1}, "调研", "市场", "search")
-	if err != nil || requests != 5 || msg.Draft == nil || msg.Draft.Evidence[0].Price != 900 {
+	if err != nil || requests != 4 || msg.Draft == nil || msg.Draft.Evidence[0].Price != 900 {
 		t.Fatal(err, msg)
 	}
 }

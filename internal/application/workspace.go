@@ -58,7 +58,7 @@ func (w Workspace) Save(ctx context.Context, p domain.Project) (domain.Project, 
 			if err != nil {
 				return p, err
 			}
-			if t.State != domain.Done || len(t.Result.Sources) == 0 || !slices.Contains(t.Result.Options, p.Product.Direction.Item) {
+			if !t.HasReport() || !slices.Contains(t.Result.Options, p.Product.Direction.Item) {
 				return p, domain.ErrInvalid
 			}
 		}

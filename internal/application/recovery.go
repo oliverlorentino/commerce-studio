@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/oliverlorentino/commerce-studio/internal/agent"
 	"github.com/oliverlorentino/commerce-studio/internal/domain"
 )
 
@@ -14,8 +13,8 @@ func (s *Tasks) withRecovery(ctx context.Context, t domain.Task) (domain.Task, e
 	if t.State != domain.Failed {
 		return t, nil
 	}
-	if checkpoint := t.Result.Research; checkpoint != nil {
-		eligible := agent.EligibleResearch(*checkpoint)
+	if checkpoint := t.Result.Research; checkpoint != nil && checkpoint.Version == 0 {
+		eligible := legacyEligible(*checkpoint)
 		if len(eligible.Hits) > 0 && len(eligible.Hits) == len(checkpoint.Hits) {
 			return t, nil
 		}
@@ -42,7 +41,7 @@ func (s *Tasks) withRecovery(ctx context.Context, t domain.Task) (domain.Task, e
 		if ref.Provider != t.Provider || ref.Revision != t.Revision || ref.State != domain.Done {
 			continue
 		}
-		options := agent.Alternatives(*t.Result.Intake, ref.Result)
+		options := legacyAlternatives(*t.Result.Intake, ref.Result)
 		if len(options) == 0 {
 			continue
 		}

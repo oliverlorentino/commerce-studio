@@ -17,7 +17,7 @@ import (
 type Tool struct {
 	Name, Description string
 	Fields            map[string]string
-	handle            func(*Change, string) (string, error)
+	handle            func(*Change, string) (agentloop.Result, error)
 }
 
 var Tools = []Tool{
@@ -91,26 +91,27 @@ func (c *Change) Execute(name string, raw string) (string, error) {
 				return "", fmt.Errorf("缺少必填参数 %s", field)
 			}
 		}
-		return tool.handle(c, raw)
+		result, err := tool.handle(c, raw)
+		if err == nil {
+			c.Steps = append(c.Steps, result.Step)
+		}
+		return result.Output, err
 	}
 	return "", fmt.Errorf("未注册的工具")
 }
-func (c *Change) proposed(step string) (string, error) {
-	c.Steps = append(c.Steps, step)
-	return step + "，待用户确认", nil
+func proposed(step string) (agentloop.Result, error) {
+	return agentloop.Result{Output: step + "，待用户确认", Step: step}, nil
 }
-func (c *Change) calculateProfit(raw string) (string, error) {
-	c.Steps = append(c.Steps, "计算单件利润")
-	return c.margin(c.Product.Costs.Production), nil
+func (c *Change) calculateProfit(raw string) (agentloop.Result, error) {
+	return agentloop.Result{Step: "计算单件利润", Output: c.margin(c.Product.Costs.Production)}, nil
 }
-func (c *Change) compareQuotes(raw string) (string, error) {
-	c.Steps = append(c.Steps, "逐笔比较报价")
-	return c.quotes(), nil
+func (c *Change) compareQuotes(raw string) (agentloop.Result, error) {
+	return agentloop.Result{Step: "逐笔比较报价", Output: c.quotes()}, nil
 }
-func (c *Change) proposeEvidence(raw string) (string, error) {
+func (c *Change) proposeEvidence(raw string) (agentloop.Result, error) {
 	var e domain.Evidence
 	if json.Unmarshal([]byte(raw), &e) != nil || strings.TrimSpace(e.Name) == "" || e.Price < 0 || e.Price > 100000000 || len(c.Draft.Evidence) >= 8 {
-		return "", fmt.Errorf("检查竞品名称、价格，每次最多 8 条")
+		return agentloop.Result{}, fmt.Errorf("检查竞品名称、价格，每次最多 8 条")
 	}
 	found := false
 	for _, source := range c.Sources {
@@ -120,48 +121,48 @@ func (c *Change) proposeEvidence(raw string) (string, error) {
 		}
 	}
 	if !found {
-		return "", fmt.Errorf("只能引用本次检索来源，无法核实时请说明缺失信息")
+		return agentloop.Result{}, fmt.Errorf("只能引用本次检索来源，无法核实时请说明缺失信息")
 	}
 	for _, list := range [][]domain.Evidence{c.Product.Evidence, c.Draft.Evidence} {
 		for _, old := range list {
 			if old.Source == e.Source && old.SKU == e.SKU {
-				return "", fmt.Errorf("已有相同来源及规格")
+				return agentloop.Result{}, fmt.Errorf("已有相同来源及规格")
 			}
 		}
 	}
 	e.Finding = "待核实 · " + e.Finding
 	c.Draft.Evidence = append(c.Draft.Evidence, e)
-	return c.proposed("整理竞品 · " + e.Name)
+	return proposed("整理竞品 · " + e.Name)
 }
-func (c *Change) proposePlan(raw string) (string, error) {
+func (c *Change) proposePlan(raw string) (agentloop.Result, error) {
 	var p domain.Plan
 	if json.Unmarshal([]byte(raw), &p) != nil || strings.TrimSpace(p.Name) == "" || p.Height <= 0 || p.Height > 10000 || len(c.Draft.Plans) >= 3 {
-		return "", fmt.Errorf("方案需要名称和有效高度，每次最多 3 项")
+		return agentloop.Result{}, fmt.Errorf("方案需要名称和有效高度，每次最多 3 项")
 	}
 	for _, list := range [][]domain.Plan{c.Product.Plans, c.Draft.Plans} {
 		for _, old := range list {
 			if strings.TrimSpace(p.Name) == strings.TrimSpace(old.Name) {
-				return "", fmt.Errorf("方案重名，请换一个名称")
+				return agentloop.Result{}, fmt.Errorf("方案重名，请换一个名称")
 			}
 		}
 	}
 	c.Draft.Plans = append(c.Draft.Plans, p)
-	return c.proposed("拟定方案 · " + p.Name)
+	return proposed("拟定方案 · " + p.Name)
 }
-func (c *Change) proposeDesign(raw string) (string, error) {
+func (c *Change) proposeDesign(raw string) (agentloop.Result, error) {
 	var args struct {
 		Name, Label  string
 		Height, Base float64
 	}
 	if json.Unmarshal([]byte(raw), &args) != nil || strings.TrimSpace(args.Name) == "" || args.Height <= 0 || args.Height > 10000 || args.Base > 500 || (args.Base != 0 && args.Base < 30) || !lettering.MatchString(args.Label) || c.Draft.Design != nil {
-		return "", fmt.Errorf("请检查高度、底座、英文刻字，每次限一个版本")
+		return agentloop.Result{}, fmt.Errorf("请检查高度、底座、英文刻字，每次限一个版本")
 	}
 	var d domain.Design
 	if n := len(c.Product.Designs); n > 0 {
 		d = c.Product.Designs[n-1]
 	}
 	if args.Base == 0 && (args.Label != "" || d.Model == "" && c.Product.Sample == "") {
-		return "", fmt.Errorf("刻字或无主体时需要底座")
+		return agentloop.Result{}, fmt.Errorf("刻字或无主体时需要底座")
 	}
 	d.Name = args.Name
 	d.Base = args.Base
@@ -170,45 +171,31 @@ func (c *Change) proposeDesign(raw string) (string, error) {
 	d.Note = "参数修改稿，需核实尺寸、连接和刻字位置。"
 	if d.Plan == "" {
 		d.Plan = c.Product.Name
-		if c.Product.Choice >= 0 {
+		if c.Product.Choice >= 0 && c.Product.Choice < len(c.Product.Plans) {
 			d.Plan = c.Product.Plans[c.Product.Choice].Name
 		}
 	}
 	c.Draft.Design = &d
-	return c.proposed("准备模型参数 · " + d.Name)
+	return proposed("准备模型参数 · " + d.Name)
 }
 
-// Enforce capabilities in the executor as well as the prompt. The research
-// subtask owns web access. The business loop can only consume selected facts.
-func (c *Change) permitted(name, stage, mode string) bool {
-	switch name {
-	case "calculate_profit", "compare_quotes":
-		return true
-	case "propose_evidence":
-		return len(c.Sources) > 0
-	case "propose_plan":
-		return mode == "search" || stage == "商品方案" || stage == "供应链与成本" || stage == "设计空间"
-	case "propose_design":
-		return stage == "设计空间"
-	default:
-		return false
-	}
-}
-
-func (c *Change) bind(stage, mode string) []agentloop.Tool {
+func (c *Change) bind() []agentloop.Tool {
 	var out []agentloop.Tool
 	for _, t := range Tools {
-		if !c.permitted(t.Name, stage, mode) {
-			continue
-		}
 		out = append(out, agentloop.Tool{
 			Definition: agentloop.Definition{Name: t.Name, Description: t.Description, Fields: t.Fields},
+			Enabled: func(_, _ int) bool {
+				if t.Name == "propose_evidence" && len(c.Sources) == 0 {
+					return false
+				}
+				return c.Draft.Brief == nil || !strings.HasPrefix(t.Name, "propose_")
+			},
 			Run: func(_ context.Context, raw string) (agentloop.Result, error) {
 				output, err := t.handle(c, raw)
 				if err != nil {
 					return agentloop.Result{}, agentloop.Rejection(err.Error())
 				}
-				return agentloop.Result{Output: output, Step: c.Steps[len(c.Steps)-1]}, nil
+				return output, nil
 			},
 		})
 	}

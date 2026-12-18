@@ -48,12 +48,6 @@ type fixture struct {
 
 func (f *fixture) Next(ctx context.Context, in agent.Input) (agent.Turn, error) {
 	f.calls.Add(1)
-	if !in.Required {
-		if !strings.Contains(in.Prompt, "second offer") || strings.Contains(in.Prompt, "first offer") {
-			return agent.Turn{}, errors.New("wrong selection")
-		}
-		return agent.Turn{Text: "verified"}, nil
-	}
 	c := agent.Call{ID: "first", Name: "web_search", Arguments: `{"Query":"lamp"}`}
 	switch len(in.History) {
 	case 1:
@@ -61,11 +55,24 @@ func (f *fixture) Next(ctx context.Context, in agent.Input) (agent.Turn, error) 
 			return agent.Turn{}, errors.New("missing observation")
 		}
 		c = agent.Call{ID: "next", Name: "web_search", Arguments: `{"Query":"lamp price"}`}
-	case 2:
-		if len(in.Tools) != 1 || in.Tools[0].Name != "finish_research" {
-			return agent.Turn{}, errors.New("budget exceeded")
+	case 2, 3:
+		for _, d := range in.Tools {
+			if d.Name == "web_search" {
+				return agent.Turn{}, errors.New("budget exceeded")
+			}
 		}
-		c = agent.Call{ID: "finish", Name: "finish_research", Arguments: `{"IDs":[2]}`}
+		if !strings.Contains(in.History[1].Result, "second offer") {
+			return agent.Turn{}, errors.New("missing second offer")
+		}
+		if len(in.History) == 2 {
+			c = agent.Call{ID: "bad", Name: "submit_research_report", Arguments: `{"Options":[],"Recommendation":"test"}`}
+			break
+		}
+		if !strings.Contains(in.History[2].Result, "未执行") {
+			return agent.Turn{}, errors.New("expected feedback")
+		}
+		c = agent.Call{ID: "finish", Name: "submit_research_report", Arguments: `{"Options":[{"Name":"light","Finding":"verified","Source":2,"Evidence":"second offer"}],"Recommendation":"verify price"}`}
+
 	}
 	return agent.Turn{Calls: []agent.Call{c}}, nil
 }
@@ -126,7 +133,7 @@ func TestPauseReplayAndSearch(t *testing.T) {
 	advance(done)
 	reports, err := tasks.Reports(ctx, j.Project, 0)
 	check(t, err)
-	if len(reports) != 1 || reports[0].Result.Answer != "verified" || m.calls.Load() != 4 || m.searches.Load() != 2 {
+	if len(reports) != 1 || !strings.Contains(reports[0].Result.Answer, "verified") || len(reports[0].Result.Sources) != 1 || reports[0].Result.Sources[0] != "https://example.org/b" || m.calls.Load() != 4 || m.searches.Load() != 2 {
 		t.Fatal("replay failed", reports, m.calls.Load(), m.searches.Load())
 	}
 	events, err := tasks.Events(ctx, j.Project, j.ID, 0)

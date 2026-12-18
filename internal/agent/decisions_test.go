@@ -1,0 +1,169 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/oliverlorentino/commerce-studio/internal/domain"
+)
+
+type scenario struct {
+	decide  func(Input) Turn
+	queries []string
+}
+
+func (m *scenario) Next(_ context.Context, in Input) (Turn, error) {
+	turn := m.decide(in)
+	for i := range turn.Calls {
+		turn.Calls[i].ID = fmt.Sprint(len(in.History) + i)
+	}
+	return turn, nil
+}
+func (m *scenario) Search(_ context.Context, q string) ([]SearchHit, error) {
+	m.queries = append(m.queries, q)
+	if q == "empty" {
+		return nil, nil
+	}
+	hit := SearchHit{Title: "Custom memorial stone", URL: fmt.Sprintf("https://example.org/%d", len(m.queries))}
+	return []SearchHit{{URL: "javascript:bad", Title: "invalid"}, hit, hit}, nil
+}
+func available(in Input, name string) bool {
+	for _, d := range in.Tools {
+		if d.Name == name {
+			return true
+		}
+	}
+	return false
+}
+func invoke(name, args string) Turn { return Turn{Calls: []Call{{Name: name, Arguments: args}}} }
+
+func TestEvaluationExcludeAndResearch(t *testing.T) {
+	b := domain.Brief{Market: "美国", Direction: domain.Direction{Item: "宠物纪念品", Constraints: "不接受寄送任何实物样本"}}
+	history := []domain.Message{{Answer: "旧报告", Intake: &b, Options: []string{"定制照片钥匙扣", "纪念石"}}}
+	m := &scenario{decide: func(in Input) Turn {
+		if !strings.Contains(in.Prompt, b.Constraints) || !strings.Contains(in.Prompt, "纪念石") {
+			t.Fatal(in)
+		}
+		switch len(in.History) {
+		case 0:
+			if available(in, reportToolName) || !available(in, "web_search") {
+				t.Fatal(in.Tools)
+			}
+			return invoke("web_search", `{"Query":"empty"}`)
+		case 1:
+			if !strings.Contains(in.History[0].Result, `"Remaining":2`) {
+				t.Fatal(in.History)
+			}
+			return invoke("web_search", `{"Query":"custom pet memorial stone"}`)
+		case 2:
+			if !available(in, reportToolName) || strings.Contains(in.History[1].Result, "javascript:") || !strings.Contains(in.History[1].Result, "Custom memorial stone") {
+				t.Fatal(in)
+			}
+			return invoke(reportToolName, `{"Options":[{"Name":"纪念石","Finding":"定制","Source":1,"Evidence":"made up"}],"Recommendation":"看样品"}`)
+		case 3:
+			if !strings.Contains(in.History[2].Result, "第 1 项") {
+				t.Fatal(in.History)
+			}
+			return invoke(reportToolName, `{"Options":[{"Name":"纪念石","Finding":"定制","Source":1,"Evidence":"Custom memorial stone"}],"Recommendation":"看样品"}`)
+		}
+		t.Fatal("unexpected turn")
+		return Turn{}
+	}}
+	msg, err := Execute(t.Context(), m, domain.Product{}, domain.Request{Mode: "explore", Question: "再换个方向"}, Background{Recent: history}, nil)
+	if err != nil || len(m.queries) != 2 || len(msg.Options) != 1 || len(msg.Sources) != 1 || msg.Intake == nil || msg.Intake.Constraints != b.Constraints {
+		t.Fatal(err, msg)
+	}
+}
+
+func TestConsentAndAutonomy(t *testing.T) {
+	for _, mode := range []string{"chat", "explore", "search"} {
+		m := &scenario{decide: func(in Input) Turn {
+			if available(in, "web_search") != (mode != "chat") || !available(in, "propose_design") || !available(in, "propose_plan") || available(in, "propose_evidence") {
+				t.Fatal(in.Tools)
+			}
+			if mode == "chat" && len(in.History) == 0 {
+				return invoke("web_search", `{"Query":"forbidden"}`)
+			}
+			return Turn{Text: "根据现有资料即可回答"}
+		}}
+		msg, err := Run(t.Context(), m, domain.Product{}, "你直接调研吧", "需求梳理", mode)
+		if err != nil || msg.Answer != "根据现有资料即可回答" || len(m.queries) != 0 || len(msg.Sources) != 0 {
+			t.Fatal(msg, err)
+		}
+	}
+}
+
+func TestSearchCeilingAndPrivacy(t *testing.T) {
+	for _, limit := range []int{0, 1, 2, 3} {
+		want := limit
+		if want == 0 {
+			want = 3
+		}
+		m := &scenario{decide: func(in Input) Turn {
+			n := len(in.History)
+			queries := []string{"sk-private", "my supplier", "hello@example.org", "lamp", " LAMP ", "shade", "desk", "extra"}
+			if n >= len(queries) {
+				return Turn{Text: "end"}
+			}
+			return invoke("web_search", fmt.Sprintf(`{"Query":%q}`, queries[n]))
+		}}
+		p := domain.Product{Quotes: []domain.Quote{{Supplier: "My Supplier"}}}
+		msg, err := Execute(t.Context(), m, p, domain.Request{Question: "search", Mode: "search", SearchLimit: limit}, Background{}, nil)
+		if err != nil || len(m.queries) != want || m.queries[0] != "lamp" || len(msg.Sources) != 0 {
+			t.Fatal(limit, m.queries, msg, err)
+		}
+	}
+}
+
+func TestFailedSubmissionRetainsEvidence(t *testing.T) {
+	m := &scenario{decide: func(in Input) Turn {
+		switch len(in.History) {
+		case 0:
+			return invoke("web_search", `{"Query":"stone"}`)
+		case 1:
+			return invoke(reportToolName, `{"Recommendation":"A","Options":[{"Name":"a","Source":1,"Evidence":null,"Finding":"b"}]}`)
+		}
+		return Turn{Text: "unverified"}
+	}}
+	msg, err := Run(t.Context(), m, domain.Product{}, "查一下", "市场调研", "search")
+	if !errors.Is(err, ErrComparison) || msg.Answer != "" || msg.Research == nil || len(msg.Research.Hits) != 1 || msg.Research.Version != 1 {
+		t.Fatal(msg, err)
+	}
+}
+
+func TestReadReportIsScopedAndCannotAuthorizeEvidence(t *testing.T) {
+	row := domain.Task{Request: domain.Request{Provider: "deepseek", Revision: 1, Question: "previous"}, Seq: 5, State: domain.Done, Result: domain.Message{Answer: "historical excerpt", Sources: []string{"https://example.org/old"}}}
+	other, stale, failed := row, row, row
+	other.Provider = "openai"
+	stale.Revision = 2
+	failed.State = domain.Failed
+	reports := RecentReports([]domain.Task{other, stale, failed, row}, "deepseek", 1)
+	if len(reports) != 1 {
+		t.Fatal(reports)
+	}
+	m := &scenario{decide: func(in Input) Turn {
+		if !available(in, "read_report") || available(in, "web_search") || available(in, "propose_evidence") || available(in, reportToolName) || strings.Contains(in.Prompt, row.Result.Answer) {
+			t.Fatal(in)
+		}
+		switch len(in.History) {
+		case 0:
+			return invoke("read_report", `{"Seq":9}`)
+		case 1:
+			if !strings.Contains(in.History[0].Result, "未执行") {
+				t.Fatal("unscoped access")
+			}
+			return invoke("read_report", `{"Seq":5}`)
+		}
+		if in.History[1].Result != row.Result.Answer {
+			t.Fatal(in.History)
+		}
+		return Turn{Text: "基于之前的调研回答"}
+	}}
+	msg, err := Execute(t.Context(), m, domain.Product{}, domain.Request{Mode: "chat", Question: "还有哪些方向"}, Background{Reports: reports}, nil)
+	if err != nil || len(msg.Sources) > 0 || msg.Draft != nil {
+		t.Fatal(err, msg)
+	}
+}

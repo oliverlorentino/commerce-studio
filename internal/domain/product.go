@@ -39,12 +39,14 @@ type SearchHit struct{ URL, Title, Excerpt string }
 // ResearchInput is a server-owned checkpoint. Do not publish page excerpts
 // as assistant output or feed them into subsequent conversation history.
 type ResearchInput struct {
+	Version  int `json:",omitempty"`
 	Brief    Brief
 	Question string
 	Hits     []SearchHit
 }
 
 type Message struct {
+	Retrieved        []string       `json:",omitempty"` // inspected links, without a published report
 	NoMatches        bool           `json:",omitempty"`
 	Research         *ResearchInput `json:"-"`
 	Options          []string       `json:",omitempty"`

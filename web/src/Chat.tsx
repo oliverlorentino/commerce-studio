@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { ChatHeader, Composer, ChatWelcome, Credential } from "./ChatControls";
 import { Task } from "./Task";
-import { useTasks, TaskRecord } from "./useTasks";
+import { useTasks, TaskRecord, defaultSearchLimit } from "./useTasks";
 import {
   Project,
   View,
@@ -56,9 +56,9 @@ export function Chat({
   close: () => void;
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
-  const [limit, setLimit] = React.useState(1);
+  const [limit, setLimit] = React.useState(defaultSearchLimit);
   useEffect(() => {
-    setLimit(1);
+    setLimit(defaultSearchLimit);
   }, [web, provider, page, on]);
   const starting = isStarting(project.Product) && page === 0;
 
@@ -157,6 +157,7 @@ export function Chat({
       : "chat",
     question = draft,
     stage = mode === "explore" ? pages[1] : pages[page],
+    previousLimit?: number,
   ) {
     const local = ["budget", "profit", "quotes"].includes(mode);
     if (busy || (!local && !ai) || !question.trim()) return;
@@ -166,14 +167,12 @@ export function Chat({
         question,
         stage,
         provider,
-        web && question === draft && ["search", "explore"].includes(mode)
-          ? limit
-          : 1,
+        ["search", "explore"].includes(mode) ? previousLimit || limit : 0,
       )) &&
       !local &&
       question === draft
     ) {
-      setLimit(1);
+      setLimit(defaultSearchLimit);
       write("");
       if (mode === "search" || mode === "explore") toggle(false);
     }
@@ -232,10 +231,14 @@ export function Chat({
               rows.map((t, i) => {
                 const stale = t.Revision !== project.Revision;
                 const local = ["budget", "profit", "quotes"].includes(t.Mode);
+                const retained =
+                  !!t.Result.Retrieved?.length &&
+                  ["done", "pending", "rejected"].includes(t.State);
                 const reviewOf =
                   t.Mode === "compare"
                     ? t.ReviewOf
-                    : t.State === "failed" && t.Result.Sources?.length
+                    : retained ||
+                        (t.State === "failed" && t.Result.Sources?.length)
                       ? t.ID
                       : undefined;
                 return (
@@ -316,7 +319,7 @@ export function Chat({
                                 ? "补查其他方向"
                                 : "先调研商品方向"}
                             </button>
-                            <small>联网计费</small>
+                            <small>联网计费 · 最多 {limit} 次</small>
                           </div>
                         )
                       ))}
@@ -380,11 +383,14 @@ export function Chat({
                       </div>
                     )}
                     {!t.Result.NoMatches &&
-                      ["failed", "cancelled", "interrupted"].includes(
-                        t.State,
-                      ) && (
+                      (retained ||
+                        ["failed", "cancelled", "interrupted"].includes(
+                          t.State,
+                        )) && (
                         <p>
-                          {t.Detail}
+                          {retained
+                            ? "已保留检索来源，尚未形成报告。"
+                            : t.Detail}
                           {reviewOf ? (
                             stale ? (
                               <small>项目已更新，原来源仍可查看。</small>
@@ -410,7 +416,9 @@ export function Chat({
                           ) : (
                             <button
                               disabled={busy || (!local && !ai)}
-                              onClick={() => send(t.Mode, t.Question, t.Stage)}
+                              onClick={() =>
+                                send(t.Mode, t.Question, t.Stage, t.SearchLimit)
+                              }
                             >
                               {local
                                 ? "重新执行"
@@ -422,7 +430,9 @@ export function Chat({
                     {t.State === "pending" && stale && t.Mode !== "legacy" && (
                       <button
                         disabled={busy || (!local && !ai)}
-                        onClick={() => send(t.Mode, t.Question, t.Stage)}
+                        onClick={() =>
+                          send(t.Mode, t.Question, t.Stage, t.SearchLimit)
+                        }
                       >
                         {local
                           ? "按当前项目重新生成"

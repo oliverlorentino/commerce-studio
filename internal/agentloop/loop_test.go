@@ -54,3 +54,15 @@ func TestInvalidBatchHasNoEffects(t *testing.T) {
 		t.Fatal(err, calls)
 	}
 }
+
+func TestNestedSchema(t *testing.T) {
+	d := Definition{Name: "report", Fields: map[string]string{"Options": "object[]"}, Items: map[string]map[string]string{"Options": {"Name": "string", "Source": "integer"}}}
+	if !d.valid(`{"Options":[{"Name":"a","Source":1}]}`) {
+		t.Fatal("valid object rejected")
+	}
+	for _, v := range []string{`null`, `[null]`, `[{}]`, `[{"Name":"a","Source":1,"Name":"b"}]`, `[{"Name":"a","Source":null}]`, `[{"Name":"a","Source":1.5}]`, `[{"Name":"a","Source":1,"Unknown":0}]`} {
+		if d.valid(`{"Options":` + v + `}`) {
+			t.Fatalf("accepted %s", v)
+		}
+	}
+}

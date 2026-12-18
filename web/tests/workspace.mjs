@@ -254,6 +254,7 @@ async function verifyIntake(page, click, fill) {
       .postDataJSON();
     if (Mode === "search" || Mode === "compare") {
       const failed = Mode === "search";
+      if (failed) assert.equal(SearchLimit, 1);
       if (!failed) retryBody = route.request().postDataJSON();
       const record = {
         ID,
@@ -353,8 +354,8 @@ async function verifyIntake(page, click, fill) {
     "true",
   );
   const searchLimit = page.getByLabel("检索上限");
-  assert.equal(await searchLimit.inputValue(), "1");
-  await searchLimit.selectOption("3");
+  assert.equal(await searchLimit.inputValue(), "3");
+  await searchLimit.selectOption("1");
   await click("联网搜索");
   await click("从产品想法开始");
   assert.equal(
@@ -392,7 +393,7 @@ async function verifyIntake(page, click, fill) {
   await page.keyboard.press("Escape");
   assert.equal(tasks[0].Provider, "deepseek");
   assert.equal(tasks[0].Mode, "explore");
-  assert.equal(tasks[0].SearchLimit, 1);
+  assert.equal(tasks[0].SearchLimit, 3);
   await page.locator(".refine-direction summary").click();
   await page.locator("aside .direction-choices button").last().click();
   const selected = await page.getByLabel("提问", { exact: true }).inputValue();
@@ -431,12 +432,13 @@ async function verifyIntake(page, click, fill) {
       .getAttribute("aria-pressed"),
     "true",
   );
-  assert.equal(await searchLimit.inputValue(), "1");
+  assert.equal(await searchLimit.inputValue(), "3");
   assert.deepEqual(
     tasks.map((t) => t.Mode),
     ["chat", "explore", "chat"],
   );
   assert.equal(tasks[0].State, "approved");
+  await searchLimit.selectOption("1");
   await click("发送");
   const retry = page.getByRole("button", { name: /仅重新分析/ });
   await retry.waitFor();

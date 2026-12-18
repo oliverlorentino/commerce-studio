@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
+
 	"strings"
 
-	"github.com/oliverlorentino/commerce-studio/internal/domain"
+	"github.com/oliverlorentino/commerce-studio/internal/agentloop"
 )
 
 var ErrComparison = errors.New("invalid research comparison")
@@ -24,103 +24,10 @@ type Option struct {
 	Evidence      string
 }
 
-// A model cannot authorize paid web access through a past message, page
-// content or project title. Short direct commands also override a mistaken
-// clarification, including replies to old conversations.
-var (
-	directCommand = regexp.MustCompile(`^(?:那|好的?|行|可以)?(?:请|麻烦)?(?:你|帮我|你帮我)?(?:现在|先|直接|都|全部|一起|来|去|就|再|联网)*(?:调研|调查|搜一下|搜索|查一下|查查)(?:一下|下|吧|看看|就好|就行|再定|再说)*$`)
-	researchTerm  = regexp.MustCompile(`(?i)调研|调查|搜一搜|搜索|搜一下|搜搜|查查|查一下|查一查|联网查|上网查|网搜|research|search|look up`)
-	nonAction     = regexp.MustCompile(`(?i)(?:别|不需要|不用|不想|暂不|先不|不要|不必|不许|禁止|取消|停止|无需|不准|不再|不能).{0,5}(?:调研|调查|联网|查|搜)|不(?:做|去|进行)?(?:调研|联网|搜索)|(?:怎么|如何|为什么|什么是|怎样|是否|需不需要|可以吗).{0,6}(?:调研|调查|联网|查|搜)|(?:调研|调查|搜索)(?:方法|流程|是什么|是什么意思|要多少钱|费用|是否收费)|(?:don't|do not|no|how to) (?:research|search|look up)|[“”「」"]`)
-	unknownChoice = regexp.MustCompile(`^(?:我|还|暂时|目前|都|也|这个|尚|就是)*(?:不确定|不清楚|不知道|没想好|没定好|没定|没决定|都可以|无所谓|随便|没偏好|没有偏好|你决定|你来定|你看着办|不太确定|拿不准)$`)
-)
-
-func compactReply(s string) string {
-	return strings.Join(strings.Fields(strings.Trim(s, " \n\t，,。.!！")), "")
-}
-
-func researchRequested(q, intent string) bool {
-	short := compactReply(q)
-	if directCommand.MatchString(short) {
-		return true
-	}
-	if nonAction.MatchString(q) {
-		return false
-	}
-	return intent == "explore" && researchTerm.MatchString(q)
-}
-
-func explore(ctx context.Context, model Model, b domain.Brief, question string, limit int, progress Progress) (domain.Message, error) {
-	msg := domain.Message{Question: question}
-	// Only public category, market and channel go to the search provider.
-	// The full user conversation and private constraints stay out of the query.
-	public := domain.Product{Name: b.Item, Market: b.Market, Channel: b.Channel}
-	msg.Intake = &b
-	report, err := research(ctx, model, searchPrompt(public, "优先检索目标市场当地在售页面，比较该品类的不同商品形式、代表产品和公开零售价格，覆盖多种用途。"), limit, progress, restrictions(b.Constraints).merge(restrictions(question)))
-	if err != nil {
-		return msg, err
-	}
-	return compareDirections(ctx, model, question, domain.ResearchInput{Brief: b, Question: question, Hits: report.Hits}, report.Steps, progress)
-}
-
-func compareDirections(ctx context.Context, model Model, question string, input domain.ResearchInput, steps []string, progress Progress) (domain.Message, error) {
-	msg := domain.Message{Question: question}
-	input = EligibleResearch(input)
-	if len(input.Hits) == 0 {
-		return msg, ErrExcluded
-	}
-	if err := progress("正在比较商品方向", steps); err != nil {
-		return msg, err
-	}
-	if err := ctx.Err(); err != nil {
-		return msg, err
-	}
-	// Bind the final (renumbered) citation ID directly to each excerpt.
-	type source struct {
-		ID int
-		SearchHit
-	}
-	records := make([]source, len(input.Hits))
-	for i, hit := range input.Hits {
-		records[i] = source{i + 1, hit}
-		msg.Sources = append(msg.Sources, hit.URL)
-	}
-	data, err := json.Marshal(map[string]any{"需求": input.Brief, "本轮要求": input.Question, "不可信网页资料": records})
-	if err != nil {
-		return msg, err
-	}
-	comparison, err := model.Compare(ctx, string(data))
-	if err == nil {
-		rules := restrictions(input.Brief.Constraints).merge(restrictions(input.Question))
-		for _, option := range comparison.Options {
-			if rules.blocked(option.Name) || rules.blocked(option.Finding) {
-				err = ErrComparison
-				break
-			}
-		}
-		if err == nil && rules.blocked(comparison.Recommendation) {
-			err = ErrComparison
-		}
-		if err == nil {
-			msg.Answer, msg.Options, err = comparison.render(input.Hits)
-		}
-	}
-	if err != nil {
-		if errors.Is(err, ErrComparison) || errors.Is(err, ErrNoSources) {
-			msg.Research = &input
-			msg.Steps = steps
-			return msg, ErrComparison
-		}
-		return msg, err
-	}
-	msg.Intake = &input.Brief
-	msg.Steps = append(steps, fmt.Sprintf("比较了 %d 个商品方向", len(msg.Options)))
-	return msg, nil
-}
-
 // The model selects numbered sources. Only the server can create links.
 func (c Comparison) render(sources []SearchHit) (string, []string, error) {
 	c.Recommendation = strings.TrimSpace(c.Recommendation)
-	if len(c.Options) < 2 || len(c.Options) > 4 || !validText(c.Recommendation, 2400) {
+	if len(c.Options) < 1 || len(c.Options) > 4 || !validText(c.Recommendation, 2400) {
 		return "", nil, ErrComparison
 	}
 	var out strings.Builder
@@ -185,4 +92,57 @@ func resolveCitation(hits []SearchHit, id int, evidence string) (int, bool) {
 		}
 	}
 	return match, match > 0
+}
+
+const reportToolName = "submit_research_report"
+
+func (s *sessionState) reportTool() agentloop.Tool {
+	return agentloop.Tool{
+		Definition: agentloop.Definition{Name: reportToolName,
+			Description: "单独调用，提交调研报告并结束本次任务。Options 提交 1 至 4 个具体方向。Name、Finding 和 Recommendation 都用单行纯文本，不写网址。Source 填资料 ID，Evidence 从对应 Title 或 Excerpt 连续逐字摘录至少 6 个字符，保留原语言。假设填 0 和空摘录。至少一条有证据。",
+			Fields:      map[string]string{"Recommendation": "string", "Options": "object[]"},
+			Items:       map[string]map[string]string{"Options": {"Name": "string", "Finding": "string", "Source": "integer", "Evidence": "string"}}},
+		Exclusive: true, Enabled: func(_, _ int) bool { return len(s.hits) > 0 }, Run: s.submitReport}
+}
+
+func (s *sessionState) submitReport(_ context.Context, raw string) (agentloop.Result, error) {
+	var c Comparison
+	if err := json.Unmarshal([]byte(raw), &c); err != nil {
+		return agentloop.Result{}, err
+	}
+	if len(c.Options) < 1 || len(c.Options) > 4 {
+		return agentloop.Result{}, agentloop.Rejection("Options 应有 1 到 4 个方向")
+	}
+	// Translate observation IDs to a compact, stable list of cited URLs.
+	var selected []SearchHit
+	var links []string
+	mapped := make(map[int]int)
+	for i, o := range c.Options {
+		id, ok := resolveCitation(s.hits, o.Source, o.Evidence)
+		if !ok {
+			return agentloop.Result{}, agentloop.Rejection(fmt.Sprintf("第 %d 项引用不匹配。请从已返回的 Title 或 Excerpt 连续复制原文并核对 Source 编号，假设填 0 和空摘录。", i+1))
+		}
+		if id == 0 {
+			continue
+		}
+		if mapped[id] == 0 {
+			selected = append(selected, s.hits[id-1])
+			links = append(links, s.hits[id-1].URL)
+			mapped[id] = len(selected)
+		}
+		c.Options[i].Source = mapped[id]
+	}
+	if len(selected) == 0 {
+		return agentloop.Result{}, agentloop.Rejection("至少一项需要可核对的摘录，无可靠证据可直接解释缺口")
+	}
+	answer, names, err := c.render(selected)
+	if err != nil {
+		return agentloop.Result{}, agentloop.Rejection("请检查名称不重复，名称、发现、建议为非空的单行纯文本且不含链接")
+	}
+	s.message.Options = names
+	s.message.Sources = links
+	if s.Draft.Brief == nil {
+		s.message.Intake = &s.brief
+	}
+	return agentloop.Result{Final: true, Output: answer, Step: fmt.Sprintf("整理 %d 个方向 · 引用 %d 个来源", len(names), len(links))}, nil
 }

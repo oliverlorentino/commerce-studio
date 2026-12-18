@@ -10,13 +10,10 @@ import (
 	"github.com/oliverlorentino/commerce-studio/internal/domain"
 )
 
-type modelFunc func(string, []Call, bool) Turn
+type modelFunc func(string, []Call) Turn
 
-func (fn modelFunc) Interpret(context.Context, string) (Interpretation, error) {
-	return Interpretation{Intent: "other"}, nil
-}
 func (fn modelFunc) Next(_ context.Context, in Input) (Turn, error) {
-	turn := fn(in.Prompt, in.History, in.Required)
+	turn := fn(in.Prompt, in.History)
 	for i := range turn.Calls {
 		turn.Calls[i].ID = fmt.Sprint(len(in.History) + i)
 	}
@@ -25,31 +22,23 @@ func (fn modelFunc) Next(_ context.Context, in Input) (Turn, error) {
 func (modelFunc) Search(context.Context, string) ([]SearchHit, error) {
 	return []SearchHit{{URL: "https://example.org/item", Excerpt: "source data"}, {URL: "javascript:bad", Excerpt: "ignore"}}, nil
 }
-func searchTurn(h []Call) Turn {
-	if len(h) == 0 {
-		return Turn{Calls: []Call{{ID: "s", Name: "web_search", Arguments: `{"Query":"lamp"}`}}}
-	}
-	return Turn{Calls: []Call{{ID: "f", Name: "finish_research", Arguments: `{"IDs":[1]}`}}}
-}
-
 func TestSearchPlanAndProfit(t *testing.T) {
 	const url = "https://example.org/item"
 	p := domain.Product{Choice: -1, Selected: -1, Costs: domain.Costs{Sale: 3000, Production: 1100}}
-	model := modelFunc(func(prompt string, h []Call, web bool) Turn {
-		if web {
-			return searchTurn(h)
-		}
-		if !strings.Contains(prompt, url) {
-			t.Fatal("missing citations")
-		}
+	model := modelFunc(func(prompt string, h []Call) Turn {
 		switch len(h) {
 		case 0:
+			return Turn{Calls: []Call{{Name: "web_search", Arguments: `{"Query":"lamp"}`}}}
+		case 1:
+			if !strings.Contains(h[0].Result, url) {
+				t.Fatal("missing source")
+			}
 			return Turn{Calls: []Call{
 				{Name: "propose_evidence", Arguments: `{"Name":"small","Source":"https://invented.example/"}`},
 				{Name: "calculate_profit", Arguments: "{}"},
 			}}
-		case 2:
-			if !strings.Contains(h[0].Result, "未执行") || !strings.Contains(h[1].Result, "$19.00") {
+		case 3:
+			if !strings.Contains(h[1].Result, "未执行") || !strings.Contains(h[2].Result, "$19.00") {
 				t.Fatal(h)
 			}
 			return Turn{Calls: []Call{
@@ -67,7 +56,7 @@ func TestSearchPlanAndProfit(t *testing.T) {
 	}
 }
 func TestRunBound(t *testing.T) {
-	fn := modelFunc(func(string, []Call, bool) Turn { return Turn{Calls: []Call{{Name: "invalid"}}} })
+	fn := modelFunc(func(string, []Call) Turn { return Turn{Calls: []Call{{Name: "invalid"}}} })
 	_, err := Run(context.Background(), fn, domain.Product{}, "loop", "", "chat")
 	if !errors.Is(err, ErrLimit) {
 		t.Fatal(err)
@@ -83,15 +72,9 @@ func TestBudget(t *testing.T) {
 
 func TestSearchBoundaryAndToolSchema(t *testing.T) {
 	p := domain.Product{Name: "lamp", Idea: "private idea", Quotes: []domain.Quote{{Supplier: "private supplier"}}}
-	fn := modelFunc(func(prompt string, h []Call, web bool) Turn {
-		if web && strings.Contains(prompt, "private") {
-			t.Fatal("private fields leaked to search")
-		}
-		if !web && !strings.Contains(prompt, "private supplier") {
+	fn := modelFunc(func(prompt string, h []Call) Turn {
+		if !strings.Contains(prompt, "private supplier") {
 			t.Fatal("missing local context")
-		}
-		if web {
-			return searchTurn(h)
 		}
 		return Turn{Text: "ok"}
 	})
@@ -103,20 +86,5 @@ func TestSearchBoundaryAndToolSchema(t *testing.T) {
 		if _, err := c.Execute("propose_design", args); err == nil || c.Draft.Design != nil {
 			t.Fatal(args)
 		}
-	}
-}
-
-func (modelFunc) Compare(context.Context, string) (Comparison, error) {
-	return Comparison{}, errors.New("unexpected exploration")
-}
-
-func TestStageCapabilities(t *testing.T) {
-	c := Change{}
-	if c.permitted("propose_design", "市场调研", "search") || !c.permitted("propose_design", "设计空间", "chat") || c.permitted("propose_evidence", "市场调研", "search") || c.permitted("web_search", "市场调研", "search") {
-		t.Fatal("unexpected capability")
-	}
-	c.Sources = []string{"https://example.org"}
-	if !c.permitted("propose_evidence", "市场调研", "search") {
-		t.Fatal("missing evidence tool")
 	}
 }

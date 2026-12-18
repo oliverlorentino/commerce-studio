@@ -114,9 +114,6 @@ func TestStaleAndRollback(t *testing.T) {
 
 type blocked struct{ called chan struct{} }
 
-func (b blocked) Interpret(context.Context, string) (agent.Interpretation, error) {
-	return agent.Interpretation{Intent: "other"}, nil
-}
 func (b blocked) Next(ctx context.Context, _ agent.Input) (agent.Turn, error) {
 	close(b.called)
 	<-ctx.Done()
@@ -175,10 +172,6 @@ func TestInterruptedAfterRestart(t *testing.T) {
 	defer next.Close()
 	waitTask(t, next, p.ID, task.ID, domain.Interrupted)
 	startBudget(t, next, p)
-}
-
-func (blocked) Compare(context.Context, string) (agent.Comparison, error) {
-	return agent.Comparison{}, errors.New("unexpected exploration")
 }
 
 func (blocked) Search(context.Context, string) ([]agent.SearchHit, error) { panic("unexpected search") }

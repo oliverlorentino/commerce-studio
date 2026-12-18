@@ -443,7 +443,7 @@ export function Composer({
           ? web
             ? "搜索与模型分析分别计费"
             : action.starting
-              ? "使用 API 额度 · 明确要求调研会联网计费"
+              ? "使用 API 额度 · 可开启联网搜索"
               : "发送将使用 API 额度"
           : "启用模型后可发送消息"}
       </small>

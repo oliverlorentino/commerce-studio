@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { api, Message, Project, Provider } from "./model";
 
+export const defaultSearchLimit = 3;
+
 export interface TaskRecord {
+  SearchLimit?: number;
   ID: string;
   ReviewOf?: string;
   Previous?: { ID: string; Seq: number; Options: string[] };
@@ -171,7 +174,7 @@ export function useTasks(
     Question: string,
     Stage: string,
     provider: Provider,
-    SearchLimit = 1,
+    SearchLimit = ["search", "explore"].includes(Mode) ? defaultSearchLimit : 0,
     ReviewOf?: string,
   ) {
     if (running || !Question.trim()) return false;

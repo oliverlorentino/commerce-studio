@@ -129,6 +129,9 @@ func conversationHistory(rows []domain.Task, provider string, revision int64) []
 // The HTTP request owns admission only. After commit the service owns the
 // execution context. A repeated request ID must never start a second model call.
 func (s *Tasks) Start(ctx context.Context, project string, r domain.Request, model agent.Model) (domain.Task, error) {
+	if r.Mode == "search" || r.Mode == "explore" {
+		r.SearchLimit = r.WebBudget()
+	}
 	t := domain.Task{Project: project, Request: r, State: domain.Running, Result: domain.Message{Question: r.Question}}
 	if err := r.Validate(); err != nil {
 		return t, err
@@ -146,10 +149,11 @@ func (s *Tasks) Start(ctx context.Context, project string, r domain.Request, mod
 		if source.Revision != r.Revision {
 			return t, domain.ErrStale
 		}
-		if source.State != domain.Failed || source.Provider != r.Provider || source.Result.Research == nil || source.Stage != r.Stage {
+		retained := (source.State == domain.Done || source.State == domain.Pending || source.State == domain.Rejected) && len(source.Result.Retrieved) > 0
+		if (source.State != domain.Failed && !retained) || source.Provider != r.Provider || source.Result.Research == nil || source.Stage != r.Stage {
 			return t, domain.ErrInvalid
 		}
-		eligible := agent.EligibleResearch(*source.Result.Research)
+		eligible := legacyEligible(*source.Result.Research)
 		if len(eligible.Hits) == 0 {
 			return t, domain.ErrTransition
 		}
@@ -160,12 +164,13 @@ func (s *Tasks) Start(ctx context.Context, project string, r domain.Request, mod
 			return t, err
 		}
 		background.Recent = conversationHistory(rows, r.Provider, p.Revision)
-		if id := p.Product.ResearchReport; id != "" && r.Stage == "商品方案" {
+		background.Reports = agent.RecentReports(rows, r.Provider, p.Revision)
+		if id := p.Product.ResearchReport; id != "" {
 			report, err := s.store.Task(ctx, project, id)
 			if err != nil {
 				return t, err
 			}
-			if report.Provider == r.Provider && report.State == domain.Done {
+			if report.Provider == r.Provider && report.HasReport() {
 				background.Report = report.Result.Answer
 			}
 		}
@@ -248,18 +253,12 @@ func Complete(ctx context.Context, t domain.Task, msg domain.Message, err error)
 		t.State, t.Detail = domain.Failed, "密钥无效或无模型访问权限。"
 	case errors.Is(err, agent.ErrBalance):
 		t.State, t.Detail = domain.Failed, "该平台 API 余额或可用额度不足，请检查账单或切换供应商。"
-	case errors.Is(err, agent.ErrExcluded):
-		t.State, t.Detail = domain.Failed, "检索结果都涉及排除项，已停止比较。可以换一个方向补查。"
-		t.Result.NoMatches = true
-		t.Result.Intake = msg.Intake
 	case errors.Is(err, agent.ErrComparison):
 		t.State, t.Detail = domain.Failed, "商品方向与来源未能核对，未生成报告。"
 		if msg.Research != nil && len(msg.Sources) > 0 {
 			t.Result = msg
 			t.Detail = "方向对比未通过校验。已保存检索来源，可以只重做分析。"
 		}
-	case errors.Is(err, agent.ErrInterpretation):
-		t.State, t.Detail = domain.Failed, "未能整理出有效的需求，请重试或换一种说法。"
 	case errors.Is(err, agent.ErrNoSources):
 		t.State, t.Detail = domain.Failed, "本次搜索未返回可核对的来源，请调整商品关键词后重试。"
 	case errors.Is(err, agent.ErrQuota):

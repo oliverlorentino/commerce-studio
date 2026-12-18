@@ -30,7 +30,7 @@ type journal struct {
 
 var knownErrors = map[string]error{
 	"permission": agent.ErrPermission, "balance": agent.ErrBalance, "quota": agent.ErrQuota,
-	"limit": agent.ErrLimit, "interpretation": agent.ErrInterpretation, "comparison": agent.ErrComparison,
+	"limit":   agent.ErrLimit,
 	"sources": agent.ErrNoSources,
 }
 
@@ -104,10 +104,4 @@ func (m *journal) Next(ctx context.Context, in agent.Input) (agent.Turn, error) 
 }
 func (m *journal) Search(ctx context.Context, q string) ([]agent.SearchHit, error) {
 	return record(ctx, m, "web_search", q, func() ([]agent.SearchHit, error) { return m.model.Search(ctx, q) })
-}
-func (m *journal) Compare(ctx context.Context, q string) (agent.Comparison, error) {
-	return record(ctx, m, "compare", q, func() (agent.Comparison, error) { return m.model.Compare(ctx, q) })
-}
-func (m *journal) Interpret(ctx context.Context, q string) (agent.Interpretation, error) {
-	return record(ctx, m, "interpret", q, func() (agent.Interpretation, error) { return m.model.Interpret(ctx, q) })
 }
