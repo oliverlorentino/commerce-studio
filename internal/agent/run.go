@@ -14,7 +14,7 @@ type Call = agentloop.Call
 type Turn = agentloop.Turn
 type Input = agentloop.Input
 
-type SearchHit struct{ URL, Title, Excerpt string }
+type SearchHit = domain.SearchHit
 type Searcher interface {
 	Search(context.Context, string) ([]SearchHit, error)
 }
@@ -48,6 +48,12 @@ func Execute(ctx context.Context, model Model, p domain.Product, r domain.Reques
 	}
 	if err := ctx.Err(); err != nil {
 		return msg, err
+	}
+	if mode == "compare" {
+		if background.Research == nil || len(background.Research.Hits) == 0 {
+			return msg, domain.ErrInvalid
+		}
+		return compareDirections(ctx, model, question, *background.Research, []string{fmt.Sprintf("复用 %d 个已保存来源 · 未重新联网", len(background.Research.Hits))}, progress)
 	}
 	c := Change{Product: p}
 	// These shortcuts execute the same deterministic tools without a provider.

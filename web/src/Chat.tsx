@@ -89,6 +89,7 @@ export function Chat({
     if (latest.State === "running") running.current = latest.ID;
     if (
       !latest.Result.Sources?.length ||
+      !latest.Result.Answer ||
       latest.State === "running" ||
       latest.ID === announced.current
     )
@@ -231,6 +232,12 @@ export function Chat({
               rows.map((t, i) => {
                 const stale = t.Revision !== project.Revision;
                 const local = ["budget", "profit", "quotes"].includes(t.Mode);
+                const reviewOf =
+                  t.Mode === "compare"
+                    ? t.ReviewOf
+                    : t.State === "failed" && t.Result.Sources?.length
+                      ? t.ID
+                      : undefined;
                 return (
                   <React.Fragment key={t.ID}>
                     {(i === 0 || taskPage(rows[i - 1]) !== taskPage(t)) && (
@@ -245,7 +252,7 @@ export function Chat({
                       stale={stale}
                       decide={(apply) => review(t, apply)}
                     />
-                    {!!t.Result.Sources?.length && (
+                    {!!t.Result.Answer && !!t.Result.Sources?.length && (
                       <button
                         className="report-link"
                         onClick={() => {
@@ -333,14 +340,38 @@ export function Chat({
                     ) && (
                       <p>
                         {t.Detail}
-                        <button
-                          disabled={busy || (!local && !ai)}
-                          onClick={() => send(t.Mode, t.Question, t.Stage)}
-                        >
-                          {local
-                            ? "重新执行"
-                            : `使用 ${providerNames[provider]} 重新执行`}
-                        </button>
+                        {reviewOf ? (
+                          stale ? (
+                            <small>项目已更新，原来源仍可查看。</small>
+                          ) : provider !== t.Provider ? (
+                            <small>切换回原模型平台后可重新分析。</small>
+                          ) : (
+                            <button
+                              disabled={busy || !ai}
+                              onClick={() =>
+                                start(
+                                  "compare",
+                                  "仅重新分析已保存的调研来源",
+                                  t.Stage,
+                                  provider,
+                                  0,
+                                  reviewOf,
+                                )
+                              }
+                            >
+                              仅重新分析 · 消耗模型额度，不再搜索
+                            </button>
+                          )
+                        ) : (
+                          <button
+                            disabled={busy || (!local && !ai)}
+                            onClick={() => send(t.Mode, t.Question, t.Stage)}
+                          >
+                            {local
+                              ? "重新执行"
+                              : `使用 ${providerNames[provider]} 重新执行`}
+                          </button>
+                        )}
                       </p>
                     )}
                     {t.State === "pending" && stale && t.Mode !== "legacy" && (

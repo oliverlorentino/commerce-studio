@@ -190,7 +190,8 @@ function requestBody(path: string, method: string, data: unknown) {
       : path.endsWith("/tasks") &&
           (task.Mode === "chat" ||
             task.Mode === "search" ||
-            task.Mode === "explore")
+            task.Mode === "explore" ||
+            task.Mode === "compare")
         ? task.Provider
         : undefined;
   return provider && credentials[provider]

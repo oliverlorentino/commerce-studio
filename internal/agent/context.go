@@ -27,8 +27,9 @@ func clip(s string, n int) string {
 // Background separates selected research from recent chat. The former must
 // never become a fresh intake turn or authorize new competitor URLs.
 type Background struct {
-	Recent []domain.Message
-	Report string
+	Recent   []domain.Message
+	Report   string
+	Research *domain.ResearchInput `json:",omitempty"`
 }
 
 func promptFor(p domain.Product, background Background, question, stage string) (string, error) {

@@ -15,6 +15,7 @@ const researchInstructions = `你是市场调研员。一次只调用一个工�
 证据够用或次数已用尽时调用 finish_research，按照相关性选取来源编号。排除无关、重复和仅附加费的来源。没有可用来源时提交空数组。不要编造证据或直接回复用户。`
 
 type report struct {
+	Hits           []SearchHit
 	Text           string
 	Sources, Steps []string
 }
@@ -127,7 +128,7 @@ func (r *investigation) selectHits(_ context.Context, raw string) (agentloop.Res
 		links = append(links, r.hits[id-1].URL)
 	}
 	data, err := json.Marshal(chosen)
-	r.result.Sources, r.result.Text = links, string(data)
+	r.result.Sources, r.result.Text, r.result.Hits = links, string(data), chosen
 	step := fmt.Sprintf("保留 %d 个来源 · 排除 %d 个", len(chosen), len(r.hits)-len(chosen))
 	return agentloop.Result{Final: true, Output: step, Step: step}, err
 }

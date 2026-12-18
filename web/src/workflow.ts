@@ -36,7 +36,8 @@ export function workflow(p: Product, reports: number) {
 }
 
 export function taskPage(t: TaskRecord) {
-  if (t.Result.Sources?.length || t.Mode === "explore") return 1;
+  if (t.Result.Sources?.length || t.Mode === "explore" || t.Mode === "compare")
+    return 1;
   if (t.Mode === "profit" || t.Mode === "quotes") return 3;
   if (t.Mode === "budget") return 2;
   if (t.Stage === "概览") return 0;

@@ -235,7 +235,9 @@ async function verifyIntake(page, click, fill) {
     Channel: "",
   };
   const tasks = [];
-  const reports = () => tasks.filter((t) => t.Result.Sources?.length);
+  const reports = () =>
+    tasks.filter((t) => t.Result.Answer && t.Result.Sources?.length);
+  let retryBody;
   await page.route("**/api/projects", async (route) => {
     const index = await (await route.fetch()).json();
     index.projects.find((p) => p.ID === project.ID).Reports = reports().length;
@@ -250,6 +252,29 @@ async function verifyIntake(page, click, fill) {
     const { ID, Mode, Provider, Question, Revision, SearchLimit } = route
       .request()
       .postDataJSON();
+    if (Mode === "search" || Mode === "compare") {
+      const failed = Mode === "search";
+      if (!failed) retryBody = route.request().postDataJSON();
+      const record = {
+        ID,
+        Mode,
+        Provider,
+        Question,
+        Revision,
+        Stage: "市场调研",
+        State: failed ? "failed" : "done",
+        Detail: failed ? "方向对比未通过校验。" : "",
+        Seq: tasks.length + 1,
+        Created: Date.now(),
+        Result: {
+          Question,
+          Answer: failed ? "" : "复用了已保存的检索资料",
+          Sources: ["https://example.org/stored"],
+        },
+      };
+      tasks.unshift(record);
+      return route.fulfill({ json: record });
+    }
     const first = !tasks.length;
     if (Mode === "explore") {
       const record = {
@@ -412,4 +437,18 @@ async function verifyIntake(page, click, fill) {
     ["chat", "explore", "chat"],
   );
   assert.equal(tasks[0].State, "approved");
+  await click("发送");
+  const retry = page.getByRole("button", { name: /仅重新分析/ });
+  await retry.waitFor();
+  const parentID = tasks[0].ID;
+  assert.equal(tasks[0].Mode, "search");
+  await retry.click();
+  await page
+    .locator("aside .answer")
+    .filter({ hasText: "复用了已保存的检索资料" })
+    .waitFor();
+  assert.equal(retryBody.Mode, "compare");
+  assert.equal(retryBody.SearchLimit, 0);
+  assert.equal(retryBody.ReviewOf, parentID);
+  assert.equal(retryBody.Credential, "sk-fixture");
 }

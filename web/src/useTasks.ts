@@ -3,6 +3,7 @@ import { api, Message, Project, Provider } from "./model";
 
 export interface TaskRecord {
   ID: string;
+  ReviewOf?: string;
   Revision: number;
   Seq: number;
   Created: number;
@@ -170,6 +171,7 @@ export function useTasks(
     Stage: string,
     provider: Provider,
     SearchLimit = 1,
+    ReviewOf?: string,
   ) {
     if (running || !Question.trim()) return false;
     return action(async () => {
@@ -179,10 +181,10 @@ export function useTasks(
         ID,
         Mode,
         SearchLimit,
-        Provider:
-          Mode === "chat" || Mode === "search" || Mode === "explore"
-            ? provider
-            : undefined,
+        ReviewOf,
+        Provider: ["chat", "search", "explore", "compare"].includes(Mode)
+          ? provider
+          : undefined,
         Question: Question.trim(),
         Stage,
         Revision: project.Revision,

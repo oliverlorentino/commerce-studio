@@ -18,13 +18,28 @@ func (db Store) Interrupt(ctx context.Context) error {
 
 const taskFields = "seq,id,project,revision,mode,stage,question,provider,created,updated,state,detail,result,search_limit,durable,paused,control_version"
 
+// Use the existing result envelope for optional run metadata so older
+// histories remain readable. Only the public Message is serialized by HTTP.
+type storedResult struct {
+	domain.Message
+	ReviewOf   string                `json:",omitempty"`
+	Checkpoint *domain.ResearchInput `json:",omitempty"`
+}
+
+func encodeResult(t domain.Task) ([]byte, error) {
+	return json.Marshal(storedResult{Message: t.Result, ReviewOf: t.ReviewOf, Checkpoint: t.Result.Research})
+}
+
 func readTask(row interface{ Scan(...any) error }) (domain.Task, error) {
 	var t domain.Task
 	var data []byte
 	if err := row.Scan(&t.Seq, &t.ID, &t.Project, &t.Revision, &t.Mode, &t.Stage, &t.Question, &t.Provider, &t.Created, &t.Updated, &t.State, &t.Detail, &data, &t.SearchLimit, &t.Durable, &t.Paused, &t.ControlVersion); err != nil {
 		return t, err
 	}
-	err := json.Unmarshal(data, &t.Result)
+	var stored storedResult
+	err := json.Unmarshal(data, &stored)
+	t.Result, t.ReviewOf = stored.Message, stored.ReviewOf
+	t.Result.Research = stored.Checkpoint
 	return t, err
 }
 
@@ -82,7 +97,7 @@ type queryer interface {
 }
 
 func insertTask(ctx context.Context, db queryer, t domain.Task) (domain.Task, error) {
-	data, err := json.Marshal(t.Result)
+	data, err := encodeResult(t)
 	if err != nil {
 		return t, err
 	}
@@ -109,7 +124,7 @@ func (db Store) Transition(ctx context.Context, t domain.Task, from domain.State
 	if !t.CanTransition(from, product) {
 		return domain.ErrTransition
 	}
-	data, err := json.Marshal(t.Result)
+	data, err := encodeResult(t)
 	if err != nil {
 		return err
 	}

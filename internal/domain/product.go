@@ -34,9 +34,20 @@ type Design struct {
 
 type Review struct{ Design, Status, Comment string }
 
+type SearchHit struct{ URL, Title, Excerpt string }
+
+// ResearchInput is a server-owned checkpoint. Do not publish page excerpts
+// as assistant output or feed them into subsequent conversation history.
+type ResearchInput struct {
+	Brief    Brief
+	Question string
+	Hits     []SearchHit
+}
+
 type Message struct {
-	Options          []string `json:",omitempty"`
-	Intake           *Brief   `json:",omitempty"`
+	Research         *ResearchInput `json:"-"`
+	Options          []string       `json:",omitempty"`
+	Intake           *Brief         `json:",omitempty"`
 	Question, Answer string
 	Steps            []string
 	Sources          []string

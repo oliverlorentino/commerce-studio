@@ -30,13 +30,29 @@ type Request struct {
 	ID, Mode, Stage, Question, Provider string
 	Revision                            int64
 	SearchLimit                         int
+	ReviewOf                            string `json:",omitempty"`
 }
 
 func (r Request) Local() bool {
 	return r.Mode == "profit" || r.Mode == "quotes" || r.Mode == "budget"
 }
 func (r Request) Validate() error {
-	if r.SearchLimit < 0 || r.SearchLimit > 3 || (r.SearchLimit > 1 && r.Mode != "explore" && r.Mode != "search") || !ID.MatchString(r.ID) || r.Revision < 1 || len(r.Stage) > 100 || len(r.Question) > 8000 || strings.TrimSpace(r.Question) == "" || (!r.Local() && r.Mode != "chat" && r.Mode != "search" && r.Mode != "explore") {
+	if !ID.MatchString(r.ID) || r.Revision < 1 || len(r.Stage) > 100 || len(r.Question) > 8000 || strings.TrimSpace(r.Question) == "" {
+		return ErrInvalid
+	}
+	if r.Mode == "compare" {
+		if !ID.MatchString(r.ReviewOf) || r.ReviewOf == r.ID || r.SearchLimit != 0 {
+			return ErrInvalid
+		}
+		return nil
+	}
+	if r.ReviewOf != "" || r.SearchLimit < 0 || r.SearchLimit > 3 {
+		return ErrInvalid
+	}
+	if r.Mode == "search" || r.Mode == "explore" {
+		return nil
+	}
+	if (!r.Local() && r.Mode != "chat") || r.SearchLimit > 1 {
 		return ErrInvalid
 	}
 	return nil

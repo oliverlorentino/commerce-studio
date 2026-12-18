@@ -40,7 +40,12 @@ function useReports(project: string, version?: string) {
             "GET",
             ctl.signal,
           );
-          if (!ctl.signal.aborted && target.Result.Sources?.length) pin(target);
+          if (
+            !ctl.signal.aborted &&
+            target.Result.Answer &&
+            target.Result.Sources?.length
+          )
+            pin(target);
         }
         if (ctl.signal.aborted) return;
         setRows((old) => (cursor ? [...old, ...items] : items));

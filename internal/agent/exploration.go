@@ -21,6 +21,7 @@ type Comparison struct {
 type Option struct {
 	Name, Finding string
 	Source        int
+	Evidence      string
 }
 
 // A model cannot authorize paid web access through a past message, page
@@ -57,39 +58,51 @@ func explore(ctx context.Context, model Model, b domain.Brief, question string, 
 	if err != nil {
 		return msg, err
 	}
-	steps := report.Steps
+	return compareDirections(ctx, model, question, domain.ResearchInput{Brief: b, Question: question, Hits: report.Hits}, report.Steps, progress)
+}
+
+func compareDirections(ctx context.Context, model Model, question string, input domain.ResearchInput, steps []string, progress Progress) (domain.Message, error) {
+	msg := domain.Message{Question: question}
 	if err := progress("正在比较商品方向", steps); err != nil {
 		return msg, err
 	}
 	if err := ctx.Err(); err != nil {
 		return msg, err
 	}
-	sources := make(map[int]string, len(report.Sources))
-	for i, url := range report.Sources {
-		sources[i+1] = url
+	// Bind the final (renumbered) citation ID directly to each excerpt.
+	type source struct {
+		ID int
+		SearchHit
 	}
-	data, err := json.Marshal(map[string]any{"需求": b, "本轮要求": question, "来源编号": sources, "不可信网页资料": report.Text})
+	records := make([]source, len(input.Hits))
+	for i, hit := range input.Hits {
+		records[i] = source{i + 1, hit}
+		msg.Sources = append(msg.Sources, hit.URL)
+	}
+	data, err := json.Marshal(map[string]any{"需求": input.Brief, "本轮要求": input.Question, "不可信网页资料": records})
 	if err != nil {
 		return msg, err
 	}
 	comparison, err := model.Compare(ctx, string(data))
+	if err == nil {
+		msg.Answer, msg.Options, err = comparison.render(input.Hits)
+	}
 	if err != nil {
+		if errors.Is(err, ErrComparison) || errors.Is(err, ErrNoSources) {
+			msg.Research = &input
+			msg.Steps = steps
+			return msg, ErrComparison
+		}
 		return msg, err
 	}
-	answer, names, err := comparison.render(report.Sources)
-	if err != nil {
-		return msg, err
-	}
-	msg.Intake = &b
-	msg.Answer = answer
-	msg.Options = names
-	msg.Sources = report.Sources
-	msg.Steps = append(steps, fmt.Sprintf("比较了 %d 个商品方向", len(names)))
+	msg.Intake = &input.Brief
+	msg.Steps = append(steps, fmt.Sprintf("比较了 %d 个商品方向", len(msg.Options)))
 	return msg, nil
 }
 
 // The model selects numbered sources. Only the server can create links.
-func (c Comparison) render(sources []string) (string, []string, error) {
+func (c Comparison) render(sources []SearchHit) (string, []string, error) {
+	c.Recommendation = strings.TrimSpace(c.Recommendation)
 	if len(c.Options) < 2 || len(c.Options) > 4 || !validText(c.Recommendation, 2400) {
 		return "", nil, ErrComparison
 	}
@@ -99,7 +112,13 @@ func (c Comparison) render(sources []string) (string, []string, error) {
 	cited := false
 	for i, o := range c.Options {
 		name := strings.TrimSpace(o.Name)
+		o.Finding = strings.TrimSpace(o.Finding)
 		if seen[name] || !validText(name, 150) || !validText(o.Finding, 2000) || o.Source < 0 || o.Source > len(sources) {
+			return "", nil, ErrComparison
+		}
+		var ok bool
+		o.Source, ok = resolveCitation(sources, o.Source, o.Evidence)
+		if !ok {
 			return "", nil, ErrComparison
 		}
 		seen[name] = true
@@ -109,7 +128,7 @@ func (c Comparison) render(sources []string) (string, []string, error) {
 			fmt.Fprintf(&out, "待验证的假设 · %s\n\n", o.Finding)
 		} else {
 			cited = true
-			fmt.Fprintf(&out, "%s [来源 %d](<%s>)\n\n", o.Finding, o.Source, sources[o.Source-1])
+			fmt.Fprintf(&out, "%s [来源 %d](<%s>)\n\n", o.Finding, o.Source, sources[o.Source-1].URL)
 		}
 	}
 	if !cited {
@@ -121,4 +140,32 @@ func (c Comparison) render(sources []string) (string, []string, error) {
 
 func validText(s string, limit int) bool {
 	return strings.TrimSpace(s) != "" && len(s) <= limit && !strings.Contains(s, "://") && !strings.ContainsAny(s, "<>\r\n")
+}
+
+// A numbered source can be in range and still point to the wrong product.
+// Repair a misplaced ID only when the copied text identifies one unique page.
+func resolveCitation(hits []SearchHit, id int, evidence string) (int, bool) {
+	normalize := func(s string) string { return strings.Join(strings.Fields(s), " ") }
+	quote := normalize(evidence)
+	if id == 0 {
+		return 0, quote == ""
+	}
+	if id < 1 || id > len(hits) || len(quote) > 600 || len([]rune(quote)) < 6 {
+		return 0, false
+	}
+	match := 0
+	for i, h := range hits {
+		if !strings.Contains(normalize(h.Title), quote) && !strings.Contains(normalize(h.Excerpt), quote) {
+			continue
+		}
+		if i+1 == id {
+			return id, true
+		}
+		if match == 0 {
+			match = i + 1
+		} else {
+			match = -1
+		}
+	}
+	return match, match > 0
 }

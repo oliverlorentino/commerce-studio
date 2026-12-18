@@ -124,7 +124,19 @@ func (s *Tasks) Start(ctx context.Context, project string, r domain.Request, mod
 		return t, err
 	}
 	var background agent.Background
-	if !r.Local() {
+	if r.Mode == "compare" {
+		source, err := s.store.Task(ctx, project, r.ReviewOf)
+		if err != nil {
+			return t, err
+		}
+		if source.Revision != r.Revision {
+			return t, domain.ErrStale
+		}
+		if source.State != domain.Failed || source.Provider != r.Provider || source.Result.Research == nil || source.Stage != r.Stage {
+			return t, domain.ErrInvalid
+		}
+		background.Research = source.Result.Research
+	} else if !r.Local() {
 		rows, err := s.store.History(ctx, project, 0, 20)
 		if err != nil {
 			return t, err
@@ -219,7 +231,11 @@ func Complete(ctx context.Context, t domain.Task, msg domain.Message, err error)
 	case errors.Is(err, agent.ErrBalance):
 		t.State, t.Detail = domain.Failed, "该平台 API 余额或可用额度不足，请检查账单或切换供应商。"
 	case errors.Is(err, agent.ErrComparison):
-		t.State, t.Detail = domain.Failed, "调研结果无法核对，请调整范围后重试。重新联网会产生费用。"
+		t.State, t.Detail = domain.Failed, "商品方向与来源未能核对，未生成报告。"
+		if msg.Research != nil && len(msg.Sources) > 0 {
+			t.Result = msg
+			t.Detail = "方向对比未通过校验。已保存检索来源，可以只重做分析。"
+		}
 	case errors.Is(err, agent.ErrInterpretation):
 		t.State, t.Detail = domain.Failed, "未能整理出有效的需求，请重试或换一种说法。"
 	case errors.Is(err, agent.ErrNoSources):

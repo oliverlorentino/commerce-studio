@@ -65,12 +65,12 @@ func TestCompareDirections(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Tools) != 1 || body.Tools[0].Name != "compare_directions" || !body.Tools[0].Strict || body.Choice.Name != "compare_directions" {
 				t.Fatal("incorrect comparison contract")
 			}
-			args, _ := json.Marshal(`{"Recommendation":"先验证摆件","Options":[{"Name":"摆件","Finding":"展示","Source":1},{"Name":"吊坠","Finding":"佩戴","Source":2}]}`)
+			args, _ := json.Marshal(`{"Recommendation":"先验证摆件","Options":[{"Name":"摆件","Finding":"展示","Source":1,"Evidence":"display stand"},{"Name":"吊坠","Finding":"佩戴","Source":2,"Evidence":"wearable pendant"}]}`)
 			data := `{"status":"completed","output":[{"type":"function_call","name":"compare_directions","arguments":` + string(args) + `}]}`
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(data))}, nil
 		})}
 		got, err := c.Compare(t.Context(), "test")
-		if err != nil || len(got.Options) != 2 || got.Options[1].Source != 2 {
+		if err != nil || len(got.Options) != 2 || got.Options[1].Source != 2 || got.Options[1].Evidence != "wearable pendant" {
 			t.Fatal(err, got)
 		}
 	}
