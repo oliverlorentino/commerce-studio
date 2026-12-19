@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Plus, Sparkles } from "lucide-react";
-import { View, Quote, Costs, usd, amount, api } from "./model";
+import { View, Quote, Costs, usd, amount, api, planSize } from "./model";
 import { Input, values } from "./forms";
 import { Modal } from "./ui";
 const fields: Record<keyof Costs, string> = {
@@ -111,7 +111,7 @@ export function Supply({ p, save, ask }: View) {
                 "）报价。" +
                 (plan
                   ? [
-                      plan.Height + " mm",
+                      planSize(plan),
                       plan.Material,
                       plan.Process,
                       plan.Customization,

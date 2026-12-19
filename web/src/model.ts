@@ -18,7 +18,16 @@ export interface Summary {
   Plans: number;
   Designs: number;
 }
+export const planSize = (v: Plan) =>
+  v.Width && v.Depth
+    ? [v.Width, v.Depth, v.Height].join(" × ") +
+      " mm" +
+      (v.Floor ? " · 底厚 " + v.Floor + " mm" : "")
+    : v.Height + " mm";
 export interface Plan {
+  Width?: number;
+  Depth?: number;
+  Floor?: number;
   Name: string;
   Height: number;
   Material: string;
@@ -44,6 +53,22 @@ export interface Quote {
   Design: string;
 }
 export interface Design {
+  CAD?: {
+    Version: number;
+    Features: {
+      Op: string;
+      X: number;
+      Y: number;
+      Z: number;
+      Width: number;
+      Depth: number;
+      Height: number;
+      Radius: number;
+    }[];
+    Size: number[];
+    Volume: number;
+    Floor?: number;
+  };
   Name: string;
   Height: number;
   Base: number;
@@ -95,6 +120,7 @@ export interface Message {
   Sources?: string[];
   Decision?: string;
   Draft?: {
+    Report?: boolean;
     Brief?: Brief;
     Evidence: Evidence[];
     Plans: Plan[];
@@ -137,7 +163,11 @@ export interface View {
   p: Product;
   save: (patch: Partial<Product>) => Promise<boolean>;
   go: (page: number) => void;
-  ask: (prompt: string, search?: boolean, target?: number) => void;
+  ask: (
+    prompt: string,
+    target?: number,
+    mode?: "chat" | "plan" | "cad",
+  ) => void;
   preview?: Preview;
   chatOpen: boolean;
   ai: boolean;
@@ -191,6 +221,8 @@ function requestBody(path: string, method: string, data: unknown) {
       ? "openai"
       : path.endsWith("/tasks") &&
           (task.Mode === "chat" ||
+            task.Mode === "plan" ||
+            task.Mode === "cad" ||
             task.Mode === "search" ||
             task.Mode === "explore" ||
             task.Mode === "compare")
@@ -262,3 +294,8 @@ export function researchPrompt(p: Product) {
     "\n请联网查找 2 款具体竞品，核对规格、价格与来源，整理为待确认的调研记录。没有可靠证据的内容请标明未知。"
   );
 }
+
+export const cadUrl = (id: string, version: number) =>
+  "/api/projects/" + id + "/designs/" + version + "/cad";
+export const planPrompt =
+  "请基于选定的商品方向和调研资料，生成可询价的商品方案草稿，包含尺寸、材质、工艺、定制方式、可验证的卖点和待验证项，交给我确认。";

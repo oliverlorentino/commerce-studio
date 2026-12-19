@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Plus, Sparkles, Check } from "lucide-react";
-import { View, Plan } from "./model";
+import { View, Plan, planPrompt, planSize } from "./model";
 import { Input, values } from "./forms";
 import { Modal } from "./ui";
 export function Plans({ p, save, ask, go }: View) {
@@ -69,21 +69,16 @@ export function Plans({ p, save, ask, go }: View) {
             </button>
           </header>
           <p>
-            {[v.Height + " mm", v.Material, v.Process, v.Customization]
+            {[planSize(v), v.Material, v.Process, v.Customization]
               .filter(Boolean)
               .join(" · ")}
           </p>
           {v.Spec}
         </article>
       ))}
-      <button
-        className="outline"
-        onClick={() =>
-          ask("结合调研资料提出具体的商品规格与可验证的卖点，列出尚缺的证据。")
-        }
-      >
+      <button className="outline" onClick={() => ask(planPrompt, 2, "plan")}>
         <Sparkles />
-        讨论商品机会
+        生成商品方案
       </button>
       {open && (
         <Modal title="新建方案" close={() => set(false)}>

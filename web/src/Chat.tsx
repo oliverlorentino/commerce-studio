@@ -9,7 +9,12 @@ import {
 } from "lucide-react";
 import { ChatHeader, Composer, ChatWelcome, Credential } from "./ChatControls";
 import { Task } from "./Task";
-import { useTasks, TaskRecord, defaultSearchLimit } from "./useTasks";
+import {
+  useTasks,
+  TaskRecord,
+  defaultSearchLimit,
+  publishedReport,
+} from "./useTasks";
 import {
   Project,
   View,
@@ -24,8 +29,6 @@ export function Chat({
   provider,
   reportCount,
   onReport,
-  web,
-  toggle,
   showPreview,
   choose,
   allowKey,
@@ -37,14 +40,13 @@ export function Chat({
   on,
   page,
   draft,
+  draftMode,
   write,
   close,
 }: View & {
-  onReport: (id: string | undefined, move: boolean) => void;
+  onReport: (id?: string) => void;
   accept: (v: Project) => void;
   provider: Provider;
-  web: boolean;
-  toggle: (value: boolean) => void;
   showPreview: (v: Preview | undefined) => void;
   choose: (p: Provider) => void;
   allowKey: boolean;
@@ -52,19 +54,15 @@ export function Chat({
   on: boolean;
   page: number;
   draft: string;
-  write: (q: string) => void;
+  draftMode: "chat" | "plan" | "cad";
+  write: (q: string, mode?: "chat" | "plan" | "cad") => void;
   close: () => void;
 }) {
   const input = useRef<HTMLTextAreaElement>(null);
-  const [limit, setLimit] = React.useState(defaultSearchLimit);
-  useEffect(() => {
-    setLimit(defaultSearchLimit);
-  }, [web, provider, page, on]);
   const starting = isStarting(project.Product) && page === 0;
 
   const {
     rows,
-    submitted,
     more,
     older,
     busy,
@@ -82,32 +80,23 @@ export function Chat({
       input.current?.focus({ preventScroll: true });
   }, [on, ai, page, busy]);
   const latest = rows.at(-1);
-  const announced = useRef("");
-  const running = useRef("");
-  useEffect(() => {
-    if (!latest) return;
-    if (latest.State === "running") running.current = latest.ID;
-    if (
-      !latest.Result.Sources?.length ||
-      !latest.Result.Answer ||
-      latest.State === "running" ||
-      latest.ID === announced.current
-    )
-      return;
-    announced.current = latest.ID;
-    if (running.current === latest.ID || submitted.current === latest.ID)
-      onReport(latest.ID, true);
-  }, [latest, onReport, submitted]);
   const conversation = [...rows]
     .reverse()
     .find(
       (t) =>
         t.Provider === provider &&
-        t.Revision === project.Revision &&
+        (t.Revision === project.Revision ||
+          (t.State === "approved" &&
+            publishedReport(t) &&
+            t.Revision + 1 === project.Revision)) &&
+        !["rejected", "superseded"].includes(t.State) &&
+        (!t.Result.Sources?.length || publishedReport(t)) &&
         (t.Result.Intake || t.Result.Draft?.Brief),
     );
   const workingBrief =
-    conversation?.Result.Intake ??
+    (conversation?.State === "approved" && project.Product.Direction
+      ? undefined
+      : conversation?.Result.Intake) ??
     (conversation?.State === "pending"
       ? conversation.Result.Draft?.Brief
       : undefined);
@@ -140,9 +129,8 @@ export function Chat({
     latest,
   );
   function run(mode: string, text: string) {
-    if (mode === "chat" || mode === "search") {
-      toggle(mode === "search");
-      write(text);
+    if (mode === "chat" || mode === "plan" || mode === "cad") {
+      write(text, mode);
       requestAnimationFrame(() => {
         input.current?.focus();
         input.current?.setSelectionRange(text.length, text.length);
@@ -150,11 +138,7 @@ export function Chat({
     } else send(mode, text);
   }
   async function send(
-    mode = web
-      ? isStarting(project.Product) && page <= 1
-        ? "explore"
-        : "search"
-      : "chat",
+    mode: string = draftMode,
     question = draft,
     stage = mode === "explore" ? pages[1] : pages[page],
     previousLimit?: number,
@@ -167,32 +151,33 @@ export function Chat({
         question,
         stage,
         provider,
-        ["search", "explore"].includes(mode) ? previousLimit || limit : 0,
+        previousLimit || undefined,
       )) &&
       !local &&
       question === draft
     ) {
-      setLimit(defaultSearchLimit);
-      write("");
-      if (mode === "search" || mode === "explore") toggle(false);
+      write("", "chat");
     }
   }
   async function review(t: TaskRecord, apply: boolean) {
     const draft = t.Result.Draft;
     if (!(await decide(t, apply)) || !draft) return;
-    if (!apply) {
-      if (t.Result.Sources?.length && page === 1) onReport(t.ID, false);
-      return;
-    }
-    if (draft.Evidence?.length) onReport(undefined, false);
-
+    if (!apply) return;
+    if (t.Result.Sources?.length) {
+      onReport(t.ID);
+      if (!draft.Plans?.length && !draft.Design) {
+        go(1);
+        close();
+        return;
+      }
+    } else if (draft.Evidence?.length) onReport();
     if (draft.Brief) {
-      toggle(false);
       go(reportCount ? 2 : 1);
       close();
       return;
     }
     go(draft.Design ? 4 : draft.Plans?.length ? 2 : 1);
+    if (t.Mode === "plan" || t.Mode === "cad") close();
   }
   const actions = { starting, page, ai, busy, run };
   return (
@@ -229,9 +214,17 @@ export function Chat({
             )}
             {on &&
               rows.map((t, i) => {
-                const stale = t.Revision !== project.Revision;
+                const stale =
+                  t.Revision !== project.Revision &&
+                  !(
+                    t.State === "approved" &&
+                    publishedReport(t) &&
+                    t.Revision + 1 === project.Revision
+                  );
                 const local = ["budget", "profit", "quotes"].includes(t.Mode);
                 const retained =
+                  t.Mode !== "plan" &&
+                  t.Mode !== "cad" &&
                   !!t.Result.Retrieved?.length &&
                   ["done", "pending", "rejected"].includes(t.State);
                 const reviewOf =
@@ -251,16 +244,23 @@ export function Chat({
                         t.Provider ? providerNames[t.Provider] : "本地工具"
                       }
                       msg={t.Result}
+                      cadUrl={
+                        "/api/projects/" +
+                        project.ID +
+                        "/tasks/" +
+                        t.ID +
+                        "/cad"
+                      }
                       busy={busy}
                       stale={stale}
                       decide={(apply) => review(t, apply)}
                     />
-                    {!!t.Result.Answer && !!t.Result.Sources?.length && (
+                    {publishedReport(t) && (
                       <button
                         className="report-link"
                         onClick={() => {
                           go(1);
-                          onReport(t.ID, false);
+                          onReport(t.ID);
                           close();
                         }}
                       >
@@ -319,10 +319,24 @@ export function Chat({
                                 ? "补查其他方向"
                                 : "先调研商品方向"}
                             </button>
-                            <small>联网计费 · 最多 {limit} 次</small>
+                            <small>
+                              联网计费 · 最多 {defaultSearchLimit} 次
+                            </small>
                           </div>
                         )
                       ))}
+                    {(t.Mode === "plan" || t.Mode === "cad") &&
+                      t.State === "done" &&
+                      !t.Result.Draft &&
+                      t.ID === latest?.ID &&
+                      !stale && (
+                        <button
+                          className="outline"
+                          onClick={() => run(t.Mode, t.Question + "\n")}
+                        >
+                          补充信息后继续生成
+                        </button>
+                      )}
                     {t.State === "running" && (
                       <p role="status" className="chat-progress">
                         {!t.Paused && <LoaderCircle />}
@@ -357,7 +371,7 @@ export function Chat({
                               className="report-link"
                               onClick={() => {
                                 go(1);
-                                onReport(t.Previous?.ID, false);
+                                onReport(t.Previous?.ID);
                                 close();
                               }}
                             >
@@ -372,7 +386,7 @@ export function Chat({
                             disabled={busy}
                             onClick={() =>
                               run(
-                                "search",
+                                "chat",
                                 "请沿用已有排除条件，换一批不同的商品形式，比较适用场景和价格。",
                               )
                             }
@@ -477,10 +491,7 @@ export function Chat({
             choose,
             draft,
             write,
-            web,
-            limit,
-            setLimit,
-            toggle,
+            draftMode,
             send,
             cancel,
           }}
@@ -488,15 +499,13 @@ export function Chat({
           placeholder={
             !ai
               ? "启用密钥后可使用自然语言"
-              : web
-                ? "输入要搜索的问题…"
-                : page <= 1 && conversation?.Result.Options?.length
-                  ? "选一个方向，或继续提问…"
-                  : guiding
-                    ? workingBrief
-                      ? "补充细节，或纠正我的理解…"
-                      : "说说你的产品想法…"
-                    : `询问${pages[page]}相关问题…`
+              : page <= 1 && conversation?.Result.Options?.length
+                ? "选一个方向，或继续提问…"
+                : guiding
+                  ? workingBrief
+                    ? "补充细节，或纠正我的理解…"
+                    : "说说你的产品想法…"
+                  : `询问${pages[page]}相关问题…`
           }
         />
       )}

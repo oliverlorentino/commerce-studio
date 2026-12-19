@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 )
@@ -9,7 +10,7 @@ import (
 func (p Product) CanReplace(previous Product) bool {
 	return p.Sample == previous.Sample &&
 		len(p.Designs) >= len(previous.Designs) &&
-		slices.Equal(p.Designs[:len(previous.Designs)], previous.Designs) &&
+		slices.EqualFunc(p.Designs[:len(previous.Designs)], previous.Designs, func(a, b Design) bool { return reflect.DeepEqual(a, b) }) &&
 		len(p.Plans) >= len(previous.Plans) &&
 		slices.Equal(p.Plans[:len(previous.Plans)], previous.Plans)
 }
@@ -29,6 +30,12 @@ func (p Product) validReferences() bool {
 	for _, d := range p.Designs {
 		if len(d.Label) > 16 || d.Label != "" && d.Base < 30 {
 			return false
+		}
+		if d.CAD != nil {
+			if !slices.ContainsFunc(p.Plans, func(v Plan) bool { return d.CAD.Matches(v, d) }) {
+				return false
+			}
+			continue
 		}
 		if p.Sample == "" && d.Model == "" && d.Base == 0 {
 			return false

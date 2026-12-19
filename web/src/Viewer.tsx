@@ -36,7 +36,7 @@ export default function Viewer({ group }: { group: THREE.Group }) {
     camera.position
       .copy(sphere.center)
       .addScaledVector(
-        new THREE.Vector3(0.48, 0.36, 1).normalize(),
+        new THREE.Vector3(0.46, 0.94, 1).normalize(),
         sphere.radius * 3.8,
       );
     controls.update();
@@ -45,7 +45,9 @@ export default function Viewer({ group }: { group: THREE.Group }) {
     }
     controls.addEventListener("change", render);
     const observer = new ResizeObserver(() => {
+      if (!node.clientWidth || !node.clientHeight) return;
       camera.aspect = node.clientWidth / node.clientHeight;
+      camera.zoom = Math.min(1, camera.aspect);
       camera.updateProjectionMatrix();
       renderer.setSize(node.clientWidth, node.clientHeight);
       render();

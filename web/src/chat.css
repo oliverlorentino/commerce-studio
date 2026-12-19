@@ -499,14 +499,6 @@
   width: 18px;
   height: 18px;
 }
-.search-switch[aria-pressed="true"] {
-  background: #e9f4ee;
-  color: #226650;
-  padding: 0 9px;
-  font-size: 12px;
-  gap: 5px;
-  border-radius: 16px;
-}
 .model-picker {
   position: relative;
   margin-left: auto;
@@ -637,15 +629,6 @@
   justify-content: space-between;
   overflow-wrap: anywhere;
 }
-.search-limit {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 12px;
-  color: var(--secondary);
-  margin: 0 6px 9px;
-}
-.search-limit select,
 .chat-progress button {
   font: inherit;
   border: 0;
@@ -656,8 +639,6 @@
   width: auto;
   flex: none;
   cursor: pointer;
-}
-.chat-progress button {
   margin-left: auto;
 }
 .research-recovery {
@@ -680,4 +661,18 @@
   font-size: 13px;
   margin: 10px 0;
   display: block;
+}
+
+.composer .plan-intent {
+  margin: 2px 0 8px;
+  font-size: 12px;
+  padding: 4px 9px;
+  color: var(--accent);
+  background: var(--soft);
+  border: 0;
+  min-height: 0;
+}
+.composer .plan-intent svg {
+  width: 13px;
+  height: 13px;
 }

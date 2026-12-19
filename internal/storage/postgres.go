@@ -33,8 +33,8 @@ func (db Store) reportFilter() string {
 	if !db.pg {
 		return reportPredicate
 	}
-	return `state IN ('done','pending','approved','rejected','superseded') AND
- jsonb_typeof(convert_from(result,'UTF8')::jsonb->'Sources'->0)='string'`
+	return `state IN ('done','approved') AND
+ length(convert_from(result,'UTF8')::jsonb->>'Answer')>0 AND jsonb_typeof(convert_from(result,'UTF8')::jsonb->'Sources'->0)='string'`
 }
 
 // Import runs before accepting requests. Never merge two live workspaces.

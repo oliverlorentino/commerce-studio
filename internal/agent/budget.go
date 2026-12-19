@@ -36,9 +36,11 @@ func (c *Change) BudgetDraft(question string) (domain.Message, error) {
 	if err != nil {
 		return msg, err
 	}
-	if _, err = c.Execute("propose_plan", string(data)); err != nil {
+	result, err := c.proposePlan(string(data))
+	if err != nil {
 		return msg, err
 	}
+	c.Steps = append(c.Steps, result.Step)
 	msg.Steps = c.Steps
 	msg.Draft = &c.Draft
 	msg.Decision = "pending"

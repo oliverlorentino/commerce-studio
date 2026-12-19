@@ -45,7 +45,6 @@ export function useTasks(
   const [reload, refresh] = useState(0);
   const [offline, disconnect] = useState(false);
   const pending = useRef(false);
-  const submitted = useRef("");
   const alive = useRef(true);
   const running = rows.find((row) => row.State === "running");
   useEffect(() => {
@@ -54,7 +53,7 @@ export function useTasks(
       alive.current = false;
     };
   }, []);
-  // A completed task can change the workspace even while chat is closed.
+  // Keep following background tasks even while the assistant is closed.
   useEffect(() => {
     if (working) return;
     const ctl = new AbortController();
@@ -174,19 +173,27 @@ export function useTasks(
     Question: string,
     Stage: string,
     provider: Provider,
-    SearchLimit = ["search", "explore"].includes(Mode) ? defaultSearchLimit : 0,
+    SearchLimit = ["chat", "plan", "cad", "search", "explore"].includes(Mode)
+      ? defaultSearchLimit
+      : 0,
     ReviewOf?: string,
   ) {
     if (running || !Question.trim()) return false;
     return action(async () => {
       const ID = crypto.randomUUID().replaceAll("-", "");
-      submitted.current = ID;
       const body = {
         ID,
         Mode,
         SearchLimit,
         ReviewOf,
-        Provider: ["chat", "search", "explore", "compare"].includes(Mode)
+        Provider: [
+          "chat",
+          "plan",
+          "cad",
+          "search",
+          "explore",
+          "compare",
+        ].includes(Mode)
           ? provider
           : undefined,
         Question: Question.trim(),
@@ -258,7 +265,6 @@ export function useTasks(
   }
   return {
     rows,
-    submitted,
     more,
     older,
     busy: working || !!running,
@@ -271,4 +277,12 @@ export function useTasks(
     decide,
     retryConnection: () => refresh((n) => n + 1),
   };
+}
+
+export function publishedReport(t: TaskRecord) {
+  return (
+    (t.State === "approved" || t.State === "done") &&
+    !!t.Result.Answer &&
+    !!t.Result.Sources?.length
+  );
 }

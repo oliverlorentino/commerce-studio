@@ -6,7 +6,6 @@ import {
   ChevronDown,
   CirclePlus,
   Ellipsis,
-  Globe,
   ListChecks,
   ScanSearch,
   Square,
@@ -20,7 +19,8 @@ import {
   ArrowUpRight,
   SlidersHorizontal,
 } from "lucide-react";
-import { Provider, providerNames, pages } from "./model";
+import { Provider, providerNames, pages, planPrompt } from "./model";
+import { defaultSearchLimit } from "./useTasks";
 import { Balance } from "./Balance";
 
 type ModelSettings = {
@@ -194,7 +194,7 @@ const actions = [
   [
     ScanSearch,
     "调研并拟方案",
-    "search",
+    "plan",
     "联网查找 2 款同类竞品，按规格整理价格和来源，再据此拟定一个差异化方案，提交草稿供我确认。",
   ],
   [Calculator, "算利润", "profit", "按已保存的成本测算利润"],
@@ -209,7 +209,7 @@ const actions = [
 const stageActions = [
   ["梳理需求", "请总结已有需求，标出目前最影响决策的缺口。"],
   ["比较方向", "请比较已有的市场资料，区分证据和假设，建议优先验证哪个方向。"],
-  ["起草商品规格", "结合已选方向，起草一份可以发给供应商询价的商品方案。"],
+  ["起草商品规格", planPrompt],
   ["检查成本", "检查报价和成本，列出尚未计入的费用。"],
   ["检查设计", "对照已采用的商品方案，检查最新设计还缺哪些打样细节。"],
   ["准备验收清单", "根据最新设计和已有反馈，列出这次打样的验收清单。"],
@@ -229,7 +229,9 @@ function Actions({ starting, page, ai, busy, run }: ActionProps) {
         <button
           type="button"
           disabled={busy}
-          onClick={() => run("chat", stageActions[page][1])}
+          onClick={() =>
+            run(page === 2 ? "plan" : "chat", stageActions[page][1])
+          }
         >
           <Sparkles />
           {stageActions[page][0]}
@@ -250,7 +252,7 @@ function Actions({ starting, page, ai, busy, run }: ActionProps) {
             </button>
           ))
         : actions.map(([Icon, label, mode, text]) =>
-            mode !== "search" || ai ? (
+            mode !== "plan" || ai ? (
               <button
                 key={mode}
                 type="button"
@@ -259,7 +261,7 @@ function Actions({ starting, page, ai, busy, run }: ActionProps) {
               >
                 <Icon />
                 {label}
-                {mode === "search" && <ArrowUpRight />}
+                {mode === "plan" && <ArrowUpRight />}
               </button>
             ) : null,
           )}
@@ -292,11 +294,8 @@ export function Composer({
   provider,
   choose,
   draft,
+  draftMode,
   write,
-  web,
-  limit,
-  setLimit,
-  toggle,
   send,
   canStop,
   cancel,
@@ -307,11 +306,8 @@ export function Composer({
   provider: Provider;
   choose: (p: Provider) => void;
   draft: string;
-  write: (value: string) => void;
-  web: boolean;
-  limit: number;
-  setLimit: (v: number) => void;
-  toggle: (on: boolean) => void;
+  draftMode: "chat" | "plan" | "cad";
+  write: (value: string, mode?: "chat" | "plan" | "cad") => void;
   send: () => void;
   canStop: boolean;
   cancel: () => void;
@@ -336,19 +332,6 @@ export function Composer({
   }, [draft, input]);
   return (
     <div className="composer-wrap">
-      {web && !action.busy && (
-        <label className="search-limit">
-          本次联网
-          <select
-            aria-label="检索上限"
-            value={limit}
-            onChange={(e) => setLimit(Number(e.target.value))}
-          >
-            <option value={1}>最多 1 次</option>
-            <option value={3}>按需检索，最多 3 次</option>
-          </select>
-        </label>
-      )}
       <form
         className="composer"
         onSubmit={(e) => {
@@ -356,6 +339,17 @@ export function Composer({
           send();
         }}
       >
+        {draftMode !== "chat" && (
+          <button
+            type="button"
+            className="outline plan-intent"
+            aria-label="切换为普通对话"
+            disabled={action.busy}
+            onClick={() => write(draft, "chat")}
+          >
+            {draftMode === "cad" ? "生成 CAD" : "生成商品方案"} <X />
+          </button>
+        )}
         <textarea
           rows={1}
           ref={input}
@@ -391,18 +385,6 @@ export function Composer({
               />
             )}
           </Menu>
-          <button
-            type="button"
-            title="联网搜索"
-            aria-label="联网搜索"
-            className="chat-icon search-switch"
-            aria-pressed={web}
-            disabled={action.busy}
-            onClick={() => toggle(!web)}
-          >
-            <Globe />
-            {web && "联网"}
-          </button>
           <label className="model-picker">
             <select
               aria-label="模型供应商"
@@ -440,11 +422,7 @@ export function Composer({
       </form>
       <small className="composer-caption">
         {action.ai
-          ? web
-            ? "搜索与模型分析分别计费"
-            : action.starting
-              ? "使用 API 额度 · 可开启联网搜索"
-              : "发送将使用 API 额度"
+          ? `按需联网，每轮最多 ${defaultSearchLimit} 次 · 搜索和模型分别计费`
           : "启用模型后可发送消息"}
       </small>
     </div>

@@ -58,7 +58,10 @@ func (w Workspace) Save(ctx context.Context, p domain.Project) (domain.Project, 
 			if err != nil {
 				return p, err
 			}
-			if !t.HasReport() || !slices.Contains(t.Result.Options, p.Product.Direction.Item) {
+			// Older versions allowed explicit selection from an unapproved report.
+			// Preserve that selection on ordinary edits without authorizing a new one.
+			retained := previous.Product.ResearchReport == reportID && previous.Product.Direction != nil && previous.Product.Direction.Item == p.Product.Direction.Item && previous.Product.Market == p.Product.Market
+			if (!retained && !t.HasReport()) || !slices.Contains(t.Result.Options, p.Product.Direction.Item) {
 				return p, domain.ErrInvalid
 			}
 		}
@@ -69,6 +72,10 @@ func (w Workspace) Save(ctx context.Context, p domain.Project) (domain.Project, 
 	}
 	// Assets are immutable, so only newly appended versions need lookup.
 	for _, d := range p.Product.Designs[first:] {
+		// Solid model recipes are accepted only through server-validated proposals.
+		if d.CAD != nil {
+			return p, domain.ErrInvalid
+		}
 		for i, id := range []string{d.Image, d.Model} {
 			if id == "" {
 				continue

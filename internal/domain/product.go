@@ -18,6 +18,9 @@ type Evidence struct {
 }
 
 type Plan struct {
+	Width                                        float64 `json:",omitempty"`
+	Depth                                        float64 `json:",omitempty"`
+	Floor                                        float64 `json:",omitempty"`
 	Name, Material, Process, Customization, Spec string
 	Height                                       float64
 }
@@ -28,6 +31,7 @@ type Quote struct {
 }
 
 type Design struct {
+	CAD                                   *CAD `json:",omitempty"`
 	Name, Model, Image, Label, Plan, Note string
 	Height, Base                          float64
 }
@@ -66,6 +70,7 @@ func (m Message) WorkingBrief() *Brief {
 }
 
 type Proposal struct {
+	Report   bool   `json:",omitempty"`
 	Brief    *Brief `json:",omitempty"`
 	Evidence []Evidence
 	Plans    []Plan
@@ -128,7 +133,7 @@ func (p Product) Validate() error {
 		}
 	}
 	for _, v := range p.Plans {
-		if v.Name == "" || !height(v.Height) {
+		if v.Name == "" || !v.ValidSize() {
 			return ErrInvalid
 		}
 	}

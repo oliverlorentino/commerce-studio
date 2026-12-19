@@ -81,7 +81,7 @@ test("isolated project workflow", { timeout: 60000 }, async (t) => {
   await click("助手设置");
   await click("清除本页 DeepSeek 密钥");
   await click("按预算拟案");
-  await page.getByText("待确认的新增内容").waitFor();
+  await page.getByText("待确认的商品方案").waitFor();
   await page.reload();
   await open();
   await click("确认写入项目");
@@ -176,6 +176,7 @@ test("isolated project workflow", { timeout: 60000 }, async (t) => {
     .last()
     .setInputFiles("public/samples/puppy.jpg");
   await page.locator("img.concept").waitFor();
+  await fill("附加底座直径（mm，0 关闭）", "80");
   await fill("浮雕文字（英文与数字）", "Luna");
   await click("保存为 V1");
   await page.getByLabel("历史版本").waitFor();
@@ -236,7 +237,12 @@ async function verifyIntake(page, click, fill) {
   };
   const tasks = [];
   const reports = () =>
-    tasks.filter((t) => t.Result.Answer && t.Result.Sources?.length);
+    tasks.filter(
+      (t) =>
+        ["done", "approved"].includes(t.State) &&
+        t.Result.Answer &&
+        t.Result.Sources?.length,
+    );
   let retryBody;
   await page.route("**/api/projects", async (route) => {
     const index = await (await route.fetch()).json();
@@ -252,9 +258,12 @@ async function verifyIntake(page, click, fill) {
     const { ID, Mode, Provider, Question, Revision, SearchLimit } = route
       .request()
       .postDataJSON();
-    if (Mode === "search" || Mode === "compare") {
-      const failed = Mode === "search";
-      if (failed) assert.equal(SearchLimit, 1);
+    if (Mode !== "compare") assert.equal(SearchLimit, 3);
+    if (
+      (Mode === "chat" && Question.includes(direction.Research)) ||
+      Mode === "compare"
+    ) {
+      const failed = Mode === "chat";
       if (!failed) retryBody = route.request().postDataJSON();
       const record = {
         ID,
@@ -285,12 +294,14 @@ async function verifyIntake(page, click, fill) {
         Provider,
         Question,
         Revision,
-        State: "done",
+        State: "pending",
         Seq: 2,
         Created: Date.now(),
         Result: {
           Question,
           Answer: "可以先比较两种收纳方式。",
+          Decision: "pending",
+          Draft: { Report: true },
           Intake: { Item: "桌面收纳架", Market: "日本" },
           Options: ["分层架", "夹持式收纳架"],
           Sources: ["https://example.org/stand"],
@@ -331,6 +342,10 @@ async function verifyIntake(page, click, fill) {
   await page.route(path + "/*/decision", async (route) => {
     const { Decision } = route.request().postDataJSON();
     tasks[0].State = tasks[0].Result.Decision = Decision;
+    if (tasks[0].Mode === "explore") {
+      project.Revision++;
+      return route.fulfill({ json: project });
+    }
     await route.fulfill({
       json: {
         ...project,
@@ -346,17 +361,18 @@ async function verifyIntake(page, click, fill) {
   });
   await fill("DeepSeek API Key", "sk-fixture");
   await click("本页启用");
-  await click("联网搜索");
-  assert.equal(
+  const checkAutoSearch = async () => {
+    assert.equal(
+      await page.getByRole("button", { name: "联网搜索" }).count(),
+      0,
+    );
+    assert.equal(await page.getByLabel("检索上限").count(), 0);
     await page
-      .getByRole("button", { name: "联网搜索", exact: true })
-      .getAttribute("aria-pressed"),
-    "true",
-  );
-  const searchLimit = page.getByLabel("检索上限");
-  assert.equal(await searchLimit.inputValue(), "3");
-  await searchLimit.selectOption("1");
-  await click("联网搜索");
+      .locator(".composer-caption")
+      .filter({ hasText: "按需联网，每轮最多 3 次" })
+      .waitFor();
+  };
+  await checkAutoSearch();
   await click("从产品想法开始");
   assert.equal(
     await page.getByLabel("提问", { exact: true }).inputValue(),
@@ -381,12 +397,17 @@ async function verifyIntake(page, click, fill) {
   await click("收窄侧栏");
   assert.equal(await page.getByText("确认需求").count(), 0);
   await click("先调研商品方向");
+  await page.getByText("待确认的调研结果").waitFor();
+  assert.equal(await page.locator(".chat-stage").innerText(), "需求梳理");
+  assert.equal(await page.locator("aside .report-link").count(), 0);
+  assert.equal(reports().length, 0);
+  await click("确认写入项目");
   await page.locator(".report .option-name").last().waitFor();
   assert.equal(
     await page.locator(".stepper [aria-current]").getAttribute("aria-label"),
     "市场调研",
   );
-  assert.equal(await page.locator(".chat-stage").innerText(), "市场调研");
+  assert.equal(reports().length, 1);
   await page.locator(".option-heading .outline").last().click();
   await page.getByText("确认商品方向").waitFor();
   assert.ok(await page.getByText("确认并进入商品方案").isDisabled());
@@ -394,6 +415,7 @@ async function verifyIntake(page, click, fill) {
   assert.equal(tasks[0].Provider, "deepseek");
   assert.equal(tasks[0].Mode, "explore");
   assert.equal(tasks[0].SearchLimit, 3);
+  await click("项目助手");
   await page.locator(".refine-direction summary").click();
   await page.locator("aside .direction-choices button").last().click();
   const selected = await page.getByLabel("提问", { exact: true }).inputValue();
@@ -426,24 +448,17 @@ async function verifyIntake(page, click, fill) {
       direction.Research,
     ),
   );
-  assert.equal(
-    await page
-      .getByRole("button", { name: "联网搜索", exact: true })
-      .getAttribute("aria-pressed"),
-    "true",
-  );
-  assert.equal(await searchLimit.inputValue(), "3");
   assert.deepEqual(
     tasks.map((t) => t.Mode),
     ["chat", "explore", "chat"],
   );
   assert.equal(tasks[0].State, "approved");
-  await searchLimit.selectOption("1");
+  await checkAutoSearch();
   await click("发送");
   const retry = page.getByRole("button", { name: /仅重新分析/ });
   await retry.waitFor();
   const parentID = tasks[0].ID;
-  assert.equal(tasks[0].Mode, "search");
+  assert.equal(tasks[0].Mode, "chat");
   await retry.click();
   await page
     .locator("aside .answer")

@@ -51,10 +51,9 @@ func (db Store) Task(ctx context.Context, project, id string) (domain.Task, erro
 	return t, err
 }
 
-// Reports are a read model of completed retrievals, including old chat-mode
-// explorations. A decision applies to a draft, never to the source report.
-const reportPredicate = `state IN ('done','pending','approved','rejected','superseded')
- AND json_array_length(CAST(result AS TEXT),'$.Sources')>0`
+// Keep SQLite and PostgreSQL report listing/counts aligned with Task.HasReport.
+const reportPredicate = `state IN ('done','approved')
+ AND length(json_extract(CAST(result AS TEXT),'$.Answer'))>0 AND json_array_length(CAST(result AS TEXT),'$.Sources')>0`
 
 func (db Store) History(ctx context.Context, project string, before int64, limit int) ([]domain.Task, error) {
 	return db.listTasks(ctx, project, before, limit, false)

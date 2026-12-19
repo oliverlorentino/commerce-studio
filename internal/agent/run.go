@@ -27,11 +27,12 @@ type Model interface {
 }
 
 var (
-	ErrLimit      = agentloop.ErrLimit
-	ErrPermission = errors.New("provider access denied")
-	ErrBalance    = errors.New("provider balance exhausted")
-	ErrNoSources  = errors.New("no verifiable search sources")
-	ErrQuota      = errors.New("provider rate or quota limit")
+	ErrMissingPlan = errors.New("尚未收到商品方案草稿。请用 propose_plan 提交至少一个规格方案，缺少关键输入时用 ask_user 提问。")
+	ErrLimit       = agentloop.ErrLimit
+	ErrPermission  = errors.New("provider access denied")
+	ErrBalance     = errors.New("provider balance exhausted")
+	ErrNoSources   = errors.New("no verifiable search sources")
+	ErrQuota       = errors.New("provider rate or quota limit")
 )
 
 func Run(ctx context.Context, model Model, p domain.Product, question, stage, mode string) (domain.Message, error) {
@@ -49,7 +50,7 @@ func Execute(ctx context.Context, model Model, p domain.Product, r domain.Reques
 	if err := ctx.Err(); err != nil {
 		return msg, err
 	}
-	c := Change{Product: p}
+	c := Change{Product: p, requireSpec: mode == "plan"}
 	// These shortcuts execute the same deterministic tools without a provider.
 	if mode == "budget" {
 		return c.BudgetDraft(question)
@@ -87,25 +88,58 @@ func Execute(ctx context.Context, model Model, p domain.Product, r domain.Reques
 		return msg, err
 	}
 	session := agentloop.Session{
-		Model: model, Instructions: instructions, Tools: s.tools(mode == "compare", background.Reports),
+		Model: model, Instructions: instructions, Tools: s.tools(mode, background.Reports),
 		Limits:  agentloop.Limits{Rounds: 12, Calls: 20, HistoryBytes: 150000},
 		Observe: func(e agentloop.Event) error { return s.observe(progress, e) },
+	}
+	if mode == "cad" {
+		if p.Choice < 0 || p.Choice >= len(p.Plans) {
+			return msg, domain.ErrInvalid
+		}
+		session.Instructions += "\n" + cadInstructions
+		session.CheckAnswer = func() error { return ErrMissingCAD }
+	} else if mode == "plan" {
+		session.Instructions += "\n" + planInstructions
+		session.CheckAnswer = func() error {
+			if len(s.Draft.Plans) == 0 {
+				return ErrMissingPlan
+			}
+			return nil
+		}
+	}
+	if mode == "compare" {
+		session.Instructions += "\n用户选择重新分析已保存的调研资料并生成待确认的结构化报告。有可引用的资料时请调用 submit_research_report。"
+	}
+	if session.CheckAnswer == nil {
+		session.CheckAnswer = func() error {
+			if (s.reportRejected || mode == "compare" && slices.ContainsFunc(s.hits, func(h SearchHit) bool { return len([]rune(h.Title)) >= 6 || len([]rune(h.Excerpt)) >= 6 })) && len(s.hits) > 0 {
+				s.repairReport = true
+				return errRepairReport
+			}
+			return nil
+		}
 	}
 	answer, err := session.Run(ctx, prompt)
 	return s.finish(r, background.Research, answer, err)
 }
 
-func (s *sessionState) tools(review bool, reports []ReportSnapshot) []agentloop.Tool {
-	tools := []agentloop.Tool{s.reportTool()}
-	if !review {
-		tools = append(tools, s.bind()...)
-		if len(reports) > 0 {
-			tools = append(tools, readReportTool(reports))
-		}
-		tools = append(tools, s.requirementTool(false), s.requirementTool(true))
-		if s.limit > 0 {
-			tools = append(tools, s.searchTool())
-		}
+func (s *sessionState) tools(mode string, reports []ReportSnapshot) []agentloop.Tool {
+	if mode == "compare" {
+		return []agentloop.Tool{s.reportTool()}
+	}
+	var tools []agentloop.Tool
+	if mode == "cad" {
+		tools = []agentloop.Tool{s.cadTool(), s.questionTool()}
+	} else if mode == "plan" {
+		tools = s.planTools()
+	} else {
+		tools = append(s.bind(), s.reportTool(), s.requirementTool(false), s.requirementTool(true))
+	}
+	if len(reports) > 0 {
+		tools = append(tools, readReportTool(reports))
+	}
+	if s.limit > 0 {
+		tools = append(tools, s.searchTool())
 	}
 
 	return tools
@@ -132,7 +166,7 @@ func (s *sessionState) observe(progress Progress, e agentloop.Event) error {
 
 func (s *sessionState) finish(r domain.Request, saved *domain.ResearchInput, answer string, err error) (domain.Message, error) {
 	s.message.Steps = s.Steps
-	if s.reportRejected && len(s.hits) > 0 && len(s.message.Options) == 0 && (err == nil || errors.Is(err, ErrLimit) || errors.Is(err, agentloop.ErrProtocol)) {
+	if (s.reportRejected || s.repairReport) && len(s.hits) > 0 && len(s.message.Options) == 0 && (err == nil || errors.Is(err, errRepairReport) || errors.Is(err, ErrLimit) || errors.Is(err, agentloop.ErrProtocol)) {
 		// Never publish a failed comparison as a report or commit its drafts.
 		question := r.Question
 		if r.Mode == "compare" {
@@ -157,7 +191,10 @@ func (s *sessionState) finish(r domain.Request, saved *domain.ResearchInput, ans
 		s.message.Retrieved = s.Sources
 		s.message.Research = &domain.ResearchInput{Version: 1, Brief: s.brief, Question: r.Question, Hits: s.hits}
 	}
-	if s.hasEdits() || s.Draft.Brief != nil {
+	// Sources attached to evidence drafts and standalone comparisons both
+	// require explicit publication. Raw observations are never reports.
+	s.Draft.Report = len(s.message.Sources) > 0
+	if s.hasEdits() || s.Draft.Brief != nil || s.Draft.Report {
 		s.message.Draft = &s.Draft
 		s.message.Decision = string(domain.Pending)
 	}
@@ -178,6 +215,7 @@ type sessionState struct {
 	hits           []SearchHit
 	queries        map[string]bool
 	reportRejected bool
+	repairReport   bool
 }
 
 func (s *sessionState) hasEdits() bool {

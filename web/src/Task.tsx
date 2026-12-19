@@ -10,7 +10,8 @@ import {
   ListChecks,
 } from "lucide-react";
 import { BriefDetails } from "./ProjectBrief";
-import { Message, usd } from "./model";
+import { Message, usd, planSize } from "./model";
+const CADPreview = lazy(() => import("./CADPreview"));
 const Answer = lazy(() => import("./Answer"));
 
 function CopyReply({ value }: { value: string }) {
@@ -46,18 +47,21 @@ function CopyReply({ value }: { value: string }) {
 }
 export function Task({
   author,
+  cadUrl,
   msg,
   decide,
   busy,
   stale,
 }: {
   author: string;
+  cadUrl: string;
   msg: Message;
   decide: (apply: boolean) => void;
   busy: boolean;
   stale: boolean;
 }) {
   const draft = msg.Draft;
+  const report = !!msg.Sources?.length && !!msg.Answer;
   const links = msg.Sources?.length ? msg.Sources : msg.Retrieved;
   const answer = msg.Answer && (
     <Suspense fallback={<p>{msg.Answer}</p>}>
@@ -87,7 +91,12 @@ export function Task({
         <details>
           <summary>
             <FileText />
-            调研完成 · {msg.Options.length} 个方向
+            {msg.Decision === "pending"
+              ? "调研草稿"
+              : msg.Decision === "rejected" || msg.Decision === "superseded"
+                ? "历史草稿"
+                : "调研报告"}{" "}
+            · {msg.Options.length} 个方向
             <ChevronRight />
           </summary>
           {answer}
@@ -117,8 +126,25 @@ export function Task({
         <div className="proposal">
           <strong>
             <FileText />
-            {draft.Brief ? "待确认的项目需求" : "待确认的新增内容"}
+            {draft.Design?.CAD
+              ? "待确认的 CAD 实体"
+              : draft.Brief
+                ? "待确认的项目需求"
+                : report
+                  ? "待确认的调研结果"
+                  : draft.Plans?.length && !draft.Evidence?.length
+                    ? "待确认的商品方案"
+                    : "待确认的新增内容"}
           </strong>
+          {report && (
+            <p>
+              确认后将收录这份报告
+              {draft.Evidence?.length
+                ? `，并写入 ${draft.Evidence.length} 条竞品`
+                : ""}
+              。
+            </p>
+          )}
           {draft.Brief && (
             <>
               <p className="draft-summary">{draft.Brief.Summary}</p>
@@ -148,7 +174,7 @@ export function Task({
           {draft.Plans?.map((v, i) => (
             <div key={i}>
               <b>
-                {v.Name} · {v.Height} mm
+                {v.Name} · {planSize(v)}
               </b>
               {[v.Material, v.Process, v.Customization]
                 .filter(Boolean)
@@ -158,9 +184,20 @@ export function Task({
           ))}
           {draft.Design && (
             <div>
-              <b>{draft.Design.Name}</b>主体高度 {draft.Design.Height} mm ·
-              底座直径 {draft.Design.Base} mm · 刻字{" "}
-              {draft.Design.Label || "无"}
+              <b>{draft.Design.Name}</b>
+              {draft.Design.CAD?.Floor ? (
+                <p>实测最低台面高度 {+draft.Design.CAD.Floor.toFixed(3)} mm</p>
+              ) : null}
+              {draft.Design.CAD ? (
+                <Suspense fallback={<small>加载 CAD 预览…</small>}>
+                  <CADPreview url={cadUrl} design={draft.Design} />
+                </Suspense>
+              ) : (
+                <>
+                  主体高度 {draft.Design.Height} mm · 底座直径{" "}
+                  {draft.Design.Base} mm · 刻字 {draft.Design.Label || "无"}
+                </>
+              )}
               <p>{draft.Design.Note}</p>
             </div>
           )}
@@ -180,7 +217,7 @@ export function Task({
               disabled={busy || stale}
               onClick={() => decide(true)}
             >
-              {draft.Brief ? "确认需求" : "确认写入项目"}
+              {draft.Brief && !report ? "确认需求" : "确认写入项目"}
             </button>
           </header>
         </div>

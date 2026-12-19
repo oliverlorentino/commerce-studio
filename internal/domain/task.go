@@ -35,12 +35,17 @@ type Request struct {
 
 const DefaultSearchLimit = 3
 
-// A limit is a ceiling, never a grant of access. Historical chat clients
-// also send SearchLimit=1, which must not enable the search capability.
+func (r Request) AllowsSearch() bool {
+	return r.Mode == "chat" || r.Mode == "plan" || r.Mode == "cad" || r.Mode == "search" || r.Mode == "explore"
+}
+
+// Model conversations can use search by default. Local shortcuts and
+// checkpoint-only reviews never acquire a web budget.
 func (r Request) WebBudget() int {
-	if r.Mode != "search" && r.Mode != "explore" {
+	if !r.AllowsSearch() {
 		return 0
 	}
+
 	if r.SearchLimit == 0 {
 		return DefaultSearchLimit
 	}
@@ -63,10 +68,10 @@ func (r Request) Validate() error {
 	if r.ReviewOf != "" || r.SearchLimit < 0 || r.SearchLimit > DefaultSearchLimit {
 		return ErrInvalid
 	}
-	if r.Mode == "search" || r.Mode == "explore" {
+	if r.AllowsSearch() {
 		return nil
 	}
-	if (!r.Local() && r.Mode != "chat") || r.SearchLimit > 1 {
+	if !r.Local() || r.SearchLimit > 1 {
 		return ErrInvalid
 	}
 	return nil
@@ -89,10 +94,11 @@ type Task struct {
 	Result                Message
 }
 
-// A decision on a draft never withdraws the accompanying research.
+// Done preserves historical reports created before explicit approval.
+// New research enters Pending and is only published after approval.
 func (t Task) HasReport() bool {
 	switch t.State {
-	case Done, Pending, Approved, Rejected, Superseded:
+	case Done, Approved:
 		return len(t.Result.Sources) > 0 && t.Result.Answer != ""
 	}
 	return false
@@ -113,6 +119,9 @@ func (t Task) Decide(p Project, decision State) (Project, error) {
 		return p, ErrStale
 	}
 	d := t.Result.Draft
+	if d.Report && (len(t.Result.Sources) == 0 || t.Result.Answer == "") {
+		return p, ErrInvalid
+	}
 	v := p.Product
 	if b := d.Brief; b != nil {
 		if !b.Ready() || len(d.Evidence)+len(d.Plans) > 0 || d.Design != nil {

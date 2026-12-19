@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-
 	"strings"
 
 	"github.com/oliverlorentino/commerce-studio/internal/agentloop"
 )
 
+var errRepairReport = errors.New("报告尚未通过核对。使用已有资料按工具反馈修正后单独提交。Evidence 优先逐字复制对应资料的完整短标题。无依据项标为假设，不得编造。")
 var ErrComparison = errors.New("invalid research comparison")
 
 type Comparison struct {
@@ -99,7 +99,7 @@ const reportToolName = "submit_research_report"
 func (s *sessionState) reportTool() agentloop.Tool {
 	return agentloop.Tool{
 		Definition: agentloop.Definition{Name: reportToolName,
-			Description: "单独调用，提交调研报告并结束本次任务。Options 提交 1 至 4 个具体方向。Name、Finding 和 Recommendation 都用单行纯文本，不写网址。Source 填资料 ID，Evidence 从对应 Title 或 Excerpt 连续逐字摘录至少 6 个字符，保留原语言。假设填 0 和空摘录。至少一条有证据。",
+			Description: "单独调用，生成待确认的调研报告并结束任务。不能替代商品方案。Options 提交 1 至 4 个具体方向。Recommendation 仅在顶层出现一次。Options 每项只有 Name、Finding、Source、Evidence 四个字段。文本单行，不写网址。Source 填资料 ID，Evidence 从对应 Title 或 Excerpt 连续逐字摘录至少 6 个字符，优先直接复制支持结论的完整短标题，保留原语言。假设填 0 和空摘录。至少一条有证据。",
 			Fields:      map[string]string{"Recommendation": "string", "Options": "object[]"},
 			Items:       map[string]map[string]string{"Options": {"Name": "string", "Finding": "string", "Source": "integer", "Evidence": "string"}}},
 		Exclusive: true, Enabled: func(_, _ int) bool { return len(s.hits) > 0 }, Run: s.submitReport}

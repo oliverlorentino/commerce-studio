@@ -566,3 +566,30 @@ dialog > button {
     display: flex;
   }
 }
+.cad-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.cad-info,
+.cad-action > div {
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.cad-info p,
+.cad-info h2 {
+  margin: 0;
+}
+.cad-link {
+  font-size: 14px;
+  font-weight: 550;
+  text-decoration: none;
+}
+.proposal .viewer {
+  height: 210px;
+  margin: 12px 0;
+}

@@ -29,7 +29,7 @@ func (s *sessionState) requirementTool(proposal bool) agentloop.Tool {
 		d.Name = "propose_requirements"
 		d.Description = "提交完整需求供用户确认，单独审批。必填商品 Item、市场 Market、客群 Audience、目标 Goal、摘要 Summary 和调研问题 Research。渠道和限制未知可留空。"
 	}
-	return agentloop.Tool{Definition: d, Exclusive: true,
+	return agentloop.Tool{Definition: d, Exclusive: proposal, OncePerTurn: true,
 		Enabled: func(_, _ int) bool { return s.Draft.Brief == nil && (!proposal || !s.hasEdits()) },
 		Run: func(_ context.Context, raw string) (agentloop.Result, error) {
 			var b domain.Brief

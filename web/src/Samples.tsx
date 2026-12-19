@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import JSZip from "jszip";
-import { View, asset } from "./model";
+import { View, asset, cadUrl } from "./model";
 import { assemble, dispose, exportModel, modelUrl, inspect } from "./geometry";
 import { download } from "./download";
 import { Field } from "./ui";
@@ -27,18 +27,26 @@ export default function Samples({ p, project, save, go }: View) {
     wait(true);
     fail("");
     try {
-      const d = label
-        ? {
-            ...design,
-            Base: design.Base || Math.max(40, design.Height),
-            Label: label,
-          }
-        : design;
-      const url = modelUrl(id, p, d);
+      const d =
+        label && !design.CAD
+          ? {
+              ...design,
+              Base: design.Base || Math.max(40, design.Height),
+              Label: label,
+            }
+          : design;
+      const solid = cadUrl(id, index + 1);
+      const url = d.CAD ? solid + "/stl" : modelUrl(id, p, d);
       const group = await assemble(url, d);
       try {
         const zip = new JSZip();
         const report = inspect(group);
+        if (d.CAD) {
+          const step = await fetch(solid + "/step");
+          if (!step.ok) throw Error("STEP 读取失败，未生成打样包");
+          zip.file("design.step", await step.arrayBuffer());
+          zip.file("features-mm.json", JSON.stringify(d.CAD, null, 2));
+        }
         zip.file("design.glb", await exportModel(group, "glb"));
         zip.file("geometry-mm.stl", await exportModel(group, "stl"));
         zip.file(
@@ -93,7 +101,11 @@ export default function Samples({ p, project, save, go }: View) {
         <select
           aria-label="打样版本"
           value={index}
-          onChange={(e) => set(Number(e.target.value))}
+          disabled={busy}
+          onChange={(e) => {
+            personalize("");
+            set(Number(e.target.value));
+          }}
         >
           {p.Designs.map((d, i) => (
             <option key={i} value={i}>
@@ -105,20 +117,22 @@ export default function Samples({ p, project, save, go }: View) {
       <article>
         <strong>{design.Plan}</strong>
         <p>
-          打样说明、模型检查记录、GLB 和 STL
-          文件。说明会包含当前版本设计备注，请在发送前核对。
+          {design.CAD ? "STEP 实体、建模参数、" : ""}打样说明、模型检查记录、GLB
+          和 STL 文件。说明会包含当前版本设计备注，请在发送前核对。
         </p>
-        <label>
-          模拟客户刻字（英文或数字，可选）
-          <input
-            value={label}
-            maxLength={16}
-            onChange={(e) =>
-              personalize(e.target.value.replace(/[^A-Za-z0-9 ]/g, ""))
-            }
-          />
-        </label>
-        {label && !design.Base && (
+        {!design.CAD && (
+          <label>
+            模拟客户刻字（英文或数字，可选）
+            <input
+              value={label}
+              maxLength={16}
+              onChange={(e) =>
+                personalize(e.target.value.replace(/[^A-Za-z0-9 ]/g, ""))
+              }
+            />
+          </label>
+        )}
+        {!design.CAD && label && !design.Base && (
           <small>
             模拟订单会附加直径 {Math.max(40, design.Height)} mm 的底座。
           </small>

@@ -57,7 +57,6 @@ function App() {
   const [researchFocus, focusResearch] = useState<View["researchFocus"]>();
   function go(i: number) {
     if (i !== page) {
-      toggleWeb(false);
       setPage(i);
       window.scrollTo(0, 0);
     }
@@ -77,12 +76,19 @@ function App() {
   const provider = override ?? index.defaultProvider;
   const ai = index.providers[provider] || sessionKeys[provider];
   const [chat, openChat] = useState(false);
-  const [drafts, setDrafts] = useState<Record<number, string>>({});
-  const draft = drafts[page] || "";
-  function write(value: string, stage = page) {
-    setDrafts((old) => ({ ...old, [stage]: value }));
+  const [drafts, setDrafts] = useState<
+    Record<number, { text: string; mode: "chat" | "plan" | "cad" }>
+  >({});
+  const draft = drafts[page]?.text || "";
+  function write(value: string, stage = page, mode?: "chat" | "plan" | "cad") {
+    setDrafts((old) => ({
+      ...old,
+      [stage]: {
+        text: value,
+        mode: mode ?? old[stage]?.mode ?? "chat",
+      },
+    }));
   }
-  const [web, toggleWeb] = useState(false);
   const [preview, showPreview] = useState<Preview>();
 
   const [error, fail] = useState("");
@@ -104,7 +110,6 @@ function App() {
     search("");
     archive(arch);
     openChat(false);
-    toggleWeb(false);
     showPreview(undefined);
     focusResearch(undefined);
     setDrafts({});
@@ -166,7 +171,6 @@ function App() {
         setPage(0);
         setDrafts({});
         openChat(true);
-        toggleWeb(false);
         showPreview(undefined);
         focusResearch(undefined);
         archive(false);
@@ -200,10 +204,9 @@ function App() {
         ? preview
         : undefined,
     chatOpen: chat,
-    ask: (q, search = false, target = page) => {
+    ask: (q, target = page, mode = "chat") => {
       go(target);
-      toggleWeb(search);
-      if (q) write(q, target);
+      if (q) write(q, target, mode);
       openChat(true);
     },
     ai,
@@ -402,19 +405,14 @@ function App() {
             );
             reload().catch(() => fail("项目已保存，请刷新列表。"));
           }}
-          onReport={(id, move) => {
+          onReport={(id) => {
             focusResearch((old) => ({
               report: id,
               version: (old?.version || 0) + 1,
             }));
-            if (move && page === 0) go(1);
-            if (!move) window.scrollTo(0, 0);
-            if (move)
-              reload().catch(() => fail("报告已保存，刷新项目列表失败。"));
+            window.scrollTo(0, 0);
           }}
           showPreview={showPreview}
-          web={web}
-          toggle={toggleWeb}
           provider={provider}
           choose={choose}
           allowKey={!index.providers[provider]}
@@ -425,7 +423,8 @@ function App() {
           on={chat}
           page={page}
           draft={draft}
-          write={write}
+          draftMode={drafts[page]?.mode || "chat"}
+          write={(q, mode) => write(q, page, mode)}
           close={() => openChat(false)}
         />
       )}
